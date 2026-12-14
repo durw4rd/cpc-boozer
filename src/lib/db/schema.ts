@@ -1,4 +1,17 @@
-import { pgTable, uuid, text, boolean, timestamp, date, unique, numeric, integer } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+	check,
+	index,
+	integer,
+	pgTable,
+	text,
+	timestamp,
+	unique,
+	uniqueIndex,
+	uuid
+} from 'drizzle-orm/pg-core';
+
+// ── Accounts (unchanged from the SvelteKit app, so existing logins keep working) ──
 
 export const users = pgTable('users', {
 	id: uuid('id').primaryKey().defaultRandom(),
@@ -15,101 +28,80 @@ export const sessions = pgTable('sessions', {
 	expiresAt: timestamp('expires_at').notNull()
 });
 
-export const venues = pgTable('venues', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	name: text('name').notNull().unique(),
-	description: text('description'),
-	url: text('url'),
-	createdBy: uuid('created_by')
-		.notNull()
-		.references(() => users.id),
-	createdAt: timestamp('created_at').defaultNow().notNull()
-});
+// ── Ordering ──
 
-export const events = pgTable('events', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	date: date('date').notNull().unique(),
-	label: text('label'),
-	lockedVenueId: uuid('locked_venue_id').references(() => venues.id),
-	createdAt: timestamp('created_at').defaultNow().notNull()
-});
+export const ROUND_STATUSES = ['open', 'locked', 'called', 'cancelled'] as const;
+export type RoundStatus = (typeof ROUND_STATUSES)[number];
+export const FULFILMENTS = ['delivery', 'pickup'] as const;
+export type Fulfilment = (typeof FULFILMENTS)[number];
 
-export const attendance = pgTable(
-	'attendance',
+export const rounds = pgTable(
+	'rounds',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
-		eventId: uuid('event_id')
+		createdBy: uuid('created_by')
 			.notNull()
-			.references(() => events.id, { onDelete: 'cascade' }),
-		userId: uuid('user_id')
-			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
-		attending: boolean('attending').notNull(),
-		createdAt: timestamp('created_at').defaultNow().notNull(),
-		updatedAt: timestamp('updated_at').defaultNow().notNull()
+			.references(() => users.id),
+		cutoffAt: timestamp('cutoff_at', { withTimezone: true }).notNull(),
+		status: text('status').$type<RoundStatus>().notNull().default('open'),
+		fulfilment: text('fulfilment').$type<Fulfilment>().notNull().default('delivery'),
+		callerId: uuid('caller_id').references(() => users.id),
+		lockedAt: timestamp('locked_at', { withTimezone: true }),
+		calledAt: timestamp('called_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 	},
-	(t) => [unique().on(t.eventId, t.userId)]
+	(t) => [
+		check('rounds_status_check', sql`${t.status} in ('open','locked','called','cancelled')`),
+		check('rounds_fulfilment_check', sql`${t.fulfilment} in ('delivery','pickup')`),
+		// At most one round can be open or locked at any time.
+		uniqueIndex('rounds_one_active')
+			.on(sql`(true)`)
+			.where(sql`status in ('open','locked')`),
+		index('rounds_created_at_idx').on(t.createdAt)
+	]
 );
 
-export const venueVotes = pgTable(
-	'venue_votes',
+export const participants = pgTable(
+	'participants',
 	{
-		id: uuid('id').primaryKey().defaultRandom(),
-		eventId: uuid('event_id')
+		roundId: uuid('round_id')
 			.notNull()
-			.references(() => events.id, { onDelete: 'cascade' }),
-		venueId: uuid('venue_id')
-			.notNull()
-			.references(() => venues.id, { onDelete: 'cascade' }),
+			.references(() => rounds.id, { onDelete: 'cascade' }),
 		userId: uuid('user_id')
 			.notNull()
 			.references(() => users.id, { onDelete: 'cascade' }),
-		createdAt: timestamp('created_at').defaultNow().notNull()
+		status: text('status').$type<'in' | 'out'>().notNull(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
 	},
-	(t) => [unique().on(t.eventId, t.userId)]
+	(t) => [
+		unique('participants_round_user').on(t.roundId, t.userId),
+		check('participants_status_check', sql`${t.status} in ('in','out')`)
+	]
 );
 
-export const venueMenuItems = pgTable('venue_menu_items', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	venueId: uuid('venue_id')
-		.notNull()
-		.references(() => venues.id, { onDelete: 'cascade' }),
-	category: text('category').notNull(),
-	dishName: text('dish_name').notNull(),
-	descriptionEn: text('description_en'),
-	menuNumber: text('menu_number').notNull(),
-	protein: text('protein').notNull(),
-	priceEur: numeric('price_eur', { precision: 6, scale: 2 }).notNull(),
-	sortOrder: integer('sort_order').notNull().default(0)
-});
-
-export const foodOrders = pgTable(
-	'food_orders',
+export const orderLines = pgTable(
+	'order_lines',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
-		eventId: uuid('event_id')
+		roundId: uuid('round_id')
 			.notNull()
-			.references(() => events.id, { onDelete: 'cascade' }),
-		venueId: uuid('venue_id')
-			.notNull()
-			.references(() => venues.id),
+			.references(() => rounds.id, { onDelete: 'cascade' }),
 		userId: uuid('user_id')
 			.notNull()
 			.references(() => users.id, { onDelete: 'cascade' }),
-		meal: text('meal').notNull(),
-		menuItemId: uuid('menu_item_id').references(() => venueMenuItems.id, {
-			onDelete: 'set null'
-		}),
-		notes: text('notes'),
-		createdAt: timestamp('created_at').defaultNow().notNull()
+		itemCode: text('item_code').notNull(),
+		qty: integer('qty').notNull(),
+		unitCents: integer('unit_cents').notNull(),
+		note: text('note'),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 	},
-	(t) => [unique().on(t.eventId, t.userId)]
+	(t) => [
+		check('order_lines_qty_check', sql`${t.qty} between 1 and 20`),
+		index('order_lines_round_idx').on(t.roundId)
+	]
 );
 
 export type User = typeof users.$inferSelect;
-export type Event = typeof events.$inferSelect;
-export type Venue = typeof venues.$inferSelect;
-export type Attendance = typeof attendance.$inferSelect;
-export type VenueVote = typeof venueVotes.$inferSelect;
-export type VenueMenuItem = typeof venueMenuItems.$inferSelect;
-export type FoodOrder = typeof foodOrders.$inferSelect;
+export type Round = typeof rounds.$inferSelect;
+export type Participant = typeof participants.$inferSelect;
+export type OrderLine = typeof orderLines.$inferSelect;
