@@ -1,47 +1,72 @@
+import 'server-only';
 import bcrypt from 'bcryptjs';
-import { eq, and, gt } from 'drizzle-orm';
-import { db } from './db/index';
+import { and, eq, gt, sql } from 'drizzle-orm';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { cache } from 'react';
+import { db } from './db';
 import { sessions, users } from './db/schema';
 
 const SALT_ROUNDS = 12;
-const SESSION_EXPIRY_DAYS = 30;
+const SESSION_DAYS = 30;
+export const SESSION_COOKIE = 'session';
 
-export function generateSessionId(): string {
+export type SessionUser = { id: string; name: string };
+
+function newSessionId(): string {
 	const bytes = new Uint8Array(32);
 	crypto.getRandomValues(bytes);
-	return Array.from(bytes)
-		.map((b) => b.toString(16).padStart(2, '0'))
-		.join('');
+	return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function hashPassword(password: string): Promise<string> {
+export function hashPassword(password: string): Promise<string> {
 	return bcrypt.hash(password, SALT_ROUNDS);
 }
 
-export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+export function verifyPassword(password: string, hash: string): Promise<boolean> {
 	return bcrypt.compare(password, hash);
 }
 
-export async function createSession(userId: string): Promise<string> {
-	const id = generateSessionId();
-	const expiresAt = new Date();
-	expiresAt.setDate(expiresAt.getDate() + SESSION_EXPIRY_DAYS);
-	await db.insert(sessions).values({ id, userId, expiresAt });
-	return id;
+/** Creates a session row and sets the cookie. Server Actions / Route Handlers only. */
+export async function startSession(userId: string): Promise<void> {
+	const id = newSessionId();
+	const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+	await db().insert(sessions).values({ id, userId, expiresAt });
+	(await cookies()).set(SESSION_COOKIE, id, {
+		path: '/',
+		httpOnly: true,
+		sameSite: 'lax',
+		secure: process.env.NODE_ENV === 'production',
+		maxAge: SESSION_DAYS * 24 * 60 * 60
+	});
 }
 
-export async function validateSession(
-	token: string
-): Promise<{ id: string; name: string } | null> {
-	const result = await db
+/** Deletes the session row and cookie. Server Actions / Route Handlers only. */
+export async function endSession(): Promise<void> {
+	const jar = await cookies();
+	const token = jar.get(SESSION_COOKIE)?.value;
+	if (token) await db().delete(sessions).where(eq(sessions.id, token));
+	jar.delete(SESSION_COOKIE);
+}
+
+/** The signed-in user, or null. Deduplicated per request. */
+export const getUser = cache(async (): Promise<SessionUser | null> => {
+	const token = (await cookies()).get(SESSION_COOKIE)?.value;
+	if (!token) return null;
+	const [row] = await db()
 		.select({ id: users.id, name: users.name })
 		.from(sessions)
 		.innerJoin(users, eq(sessions.userId, users.id))
-		.where(and(eq(sessions.id, token), gt(sessions.expiresAt, new Date())))
+		// expires_at is a UTC timestamp without time zone (unchanged from the old app). Compare in the DB so
+		// render code never reads the clock before io().
+		.where(and(eq(sessions.id, token), gt(sessions.expiresAt, sql`(now() at time zone 'utc')`)))
 		.limit(1);
-	return result[0] ?? null;
-}
+	return row ?? null;
+});
 
-export async function deleteSession(token: string): Promise<void> {
-	await db.delete(sessions).where(eq(sessions.id, token));
+/** The signed-in user; redirects to /login otherwise. Call this in every page and Server Action. */
+export async function requireUser(): Promise<SessionUser> {
+	const user = await getUser();
+	if (!user) redirect('/login');
+	return user;
 }

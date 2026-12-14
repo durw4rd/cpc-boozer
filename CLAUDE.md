@@ -1,86 +1,77 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code in this repository.
+
+## What this is
+
+A mobile-first web app with one job: get a group aligned on one takeaway order from
+Pie-Nong-Thai (Nassaukade 50A, Amsterdam). The restaurant only takes orders by phone, so the end
+product of a round is a **phone script** one person reads out, grouped by menu number.
+
+Flow per person: **01 In?** → **02 Pick food** → **03 Order overview**. Someone closes the order
+(or the cut-off passes), one person claims the call, phones it in and marks it called.
 
 ## Commands
 
 ```bash
-npm run dev          # start dev server
-npm run build        # production build
-npm run check        # TypeScript + Svelte type-check (run after every change)
-npm run db:push      # push schema changes directly to Neon DB (dev)
-npm run db:generate  # generate SQL migration files
-npm run db:migrate   # apply generated migrations
-npm run db:studio    # open Drizzle Studio (DB browser)
-npx tsx scripts/seed-menu.ts  # seed Pie-nong Thai menu items (run after db:push if schema changed)
+npm run dev          # dev server
+npm run build        # production build (does not need DATABASE_URL)
+npm run check        # tsc + eslint + vitest; run after every change
+npm test             # vitest only
+npm run db:push      # push schema to the DB in DATABASE_URL (reads .env.local, then .env)
+npm run db:studio    # Drizzle Studio
+npm run db:drop-legacy -- --yes  # one-off on a DB from the old app, before db:push
 ```
 
-## Environment
+Local DB without Neon: `docker run -d --name cpc-boozer-pg -e POSTGRES_USER=dev -e POSTGRES_PASSWORD=devpass -e POSTGRES_DB=boozer -p 55432:5432 postgres:17-alpine`,
+then `DATABASE_URL=postgresql://dev:devpass@localhost:55432/boozer` in `.env.local` and `npm run db:push`.
 
-Requires a `.env` file (see `.env.example`):
+## Stack
+
+Next.js 16 (App Router, **Cache Components on**), React 19, Tailwind CSS v4, Drizzle ORM, Neon
+Postgres (HTTP driver; `pg` over TCP when `DATABASE_URL` is localhost), Vercel.
+
+Next 16 differs from older versions. Read `node_modules/next/dist/docs/` before using an API you
+are unsure of (see AGENTS.md). Things that already bit this codebase:
+- Anything reading cookies or the DB must render inside `<Suspense>`.
+- Call `await io()` (from `next/cache`) before `new Date()` in a Server Component. Do not read the
+  clock in render code that runs before `io()`; compare times in SQL (`now()`) instead.
+- Middleware is `src/proxy.ts`. It only does an optimistic "has a session cookie" redirect.
+- Server Actions call `refresh()` (from `next/cache`) after mutating.
+
+## Layout
+
 ```
-DATABASE_URL=postgresql://...  # Neon connection string
+src/menu/pie-nong-thai.ts   Menu as typed data (109 items, codes are the restaurant's numbers,
+                            prices in cents). Transcribed from the menu images on
+                            bestelthaiseten.nl. Edit together with the PRINTED fixture in the test.
+src/lib/flow.ts             nextStep(): pure function deciding which screen a user sees
+src/lib/totals.ts           per-person totals, delivery split, phone-script grouping
+src/lib/time.ts             Europe/Amsterdam cut-off parsing/validation (ORDER_TZ override for local tests)
+src/lib/data.ts             DB reads: current round, round state
+src/lib/auth.ts             bcrypt + session cookie; requireUser() in every page and Server Action
+src/lib/db/schema.ts        users, sessions, rounds, participants, order_lines
+scripts/drop-legacy-tables.mjs  one-off: drops the old SvelteKit tables (dry run unless --yes)
+src/app/actions.ts          all ordering Server Actions
+src/app/(app)/page.tsx      the step router: one screen per nextStep() result
+src/app/(app)/menu          picker; src/app/(app)/overview: by person + phone script
 ```
 
-## Architecture
+## Rules that matter
 
-**Stack**: SvelteKit 2 + Svelte 5 (runes mode) · Tailwind CSS v4 · Drizzle ORM · Neon (serverless PostgreSQL) · Vercel
+- **The server is the guard, not the UI.** Line edits and participation changes are single SQL
+  statements guarded by `roundIsOpen()` (status `open` AND `cutoff_at > now()`), evaluated in
+  Postgres. Prices come from the menu module, never the client.
+- **One active round** is enforced by the partial unique index `rounds_one_active`.
+- An `open` round past its cut-off is treated as `locked` (`effectiveStatus`). There is no cron.
+- Every dish is shown as number, then English name + protein, then Thai name + Dutch word (from
+  the menu). Keep all three wherever a dish appears.
+- Times are stored as `timestamptz` and always formatted in `Europe/Amsterdam`.
 
-**Auth**: Custom session-based auth — no library. `src/lib/auth.ts` handles bcrypt hashing and session tokens. Sessions are stored in the `sessions` DB table. `hooks.server.ts` validates the session cookie on every request and populates `event.locals.user`. All `(app)` routes are protected via `src/routes/(app)/+layout.server.ts`.
+## Design system
 
-**Route groups**:
-- `src/routes/(app)/` — protected routes (home, past, venues, profile); layout server redirects to `/login` if no session
-- `src/routes/login/`, `src/routes/register/`, `src/routes/logout/` — outside the group, no auth guard
-
-## Database schema (`src/lib/db/schema.ts`)
-
-```
-users           → sessions
-venues          → venue_menu_items (flat dish×protein rows, seeded from JSON)
-events          (one per Wednesday, auto-created; locked_venue_id controls food-order phase)
-attendance      (yes/no per user per event; UNIQUE event+user)
-venue_votes     (one vote per user per event; UNIQUE event+user)
-food_orders     (one order per user per event; UNIQUE event+user)
-                  meal          text    — display string, auto-populated from menu item or free-form
-                  menu_item_id  uuid?   — FK → venue_menu_items ON DELETE SET NULL (null = free-form)
-                  notes         text?   — optional special requests
-```
-
-`events.locked_venue_id`: null = voting phase, set = food-ordering phase.
-
-## Home page data flow (`src/routes/(app)/+page.server.ts`)
-
-`load`:
-1. Calls `getNextWednesdayDate()` from `src/lib/utils.ts` — **uses UTC throughout** to avoid timezone drift between `getUTCDay()` and `toISOString()`
-2. Upserts the event row if missing
-3. Fetches all users, attendance, venues, votes, food orders (filtered by locked venue), and `venue_menu_items` for the locked venue in one `Promise.all`
-4. Groups menu items by category and returns `menuByCategory`, `hasMenu`, plus the current user's order state
-
-Actions: `toggleAttendance`, `voteVenue`, `lockVenue`, `unlockVenue`, `saveOrder`, `clearOrder`
-- All use Drizzle upserts with `onConflictDoUpdate` except `clearOrder` (DELETE) and `unlockVenue` (UPDATE to null)
-- `saveOrder` accepts `meal`, `menuItemId`, `notes`; multi-item orders pass `meal` as a newline-joined string and `menuItemId` as empty
-- Food orders are filtered by both `event_id` AND `venue_id` so switching venues never shows stale orders
-
-## Menu system
-
-`venue_menu_items` stores one row per dish×protein combination. Schema: `id, venue_id, category, dish_name, description_en, menu_number, protein, price_eur, sort_order`.
-
-Seeded via `scripts/seed-menu.ts` (Pie-nong Thai, 109 items). Re-run the script to update; it clears and re-inserts. No admin UI needed.
-
-On the home page, when a venue with menu items is locked, the UI shows a category accordion picker instead of a free-form text input. Venues without menu items fall back to free-form. Users can select multiple items; selecting a selected item deselects it.
-
-## UI conventions
-
-**Design system** (inspired by `cpc-background.png` — dark teal tropical illustration):
-- Background: `cpc-background.png` as a fixed full-screen layer (`position: fixed; z-index: -10`)
-- Cards/sections: `bg-black/60 backdrop-blur-sm border border-white/10` (frosted glass)
-- Primary action colour: **red** (`bg-red-600`) — echoes the red accent leaf
-- Section labels: **amber** (`text-amber-300 text-sm font-semibold uppercase tracking-widest`) — echoes the yellow accent leaf
-- Secondary buttons: `bg-white/10` hover `bg-white/15`; inputs: `bg-black/40 ring-white/20`
-- Nav label for venues page is **"food"** (href `/venues`)
-
-**Home page (`src/routes/(app)/+page.svelte`)**:
-- Svelte 5 runes: `$props()`, `$state()`, `$derived()`. Forms use `use:enhance`.
-- Food order section is **only shown to users who marked themselves as attending** (`data.currentUserAttending === true`). It fades in with a 0.4s slide-up animation.
-- Beer emoji 🍺 has a dark `drop-shadow` CSS filter for visibility against any background colour, and uses a JS scheduler (`onMount`) to fire a CSS sip animation at random 10–20s intervals.
-- Main buttons use `py-3.5 text-base` for comfortable mobile tap targets.
+Off-white paper `#f3f0e8`, ink `#111`, one accent chilli red `#e2261c`. Display font Anton
+(uppercase, `display` utility), body Geist. No cards, images or emoji: 2px ink rules, stamps for
+states. Mobile-first at 375px; max width 480px. The primary action is always a full-width button
+in the bottom `ActionBar` (safe-area padded). Do not put transforms or filters on ancestors of
+`position: fixed` bars (the entrance animation is opacity-only for this reason). Inputs are ≥16px.
