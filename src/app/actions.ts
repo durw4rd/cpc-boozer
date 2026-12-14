@@ -5,7 +5,7 @@ import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getItem } from '@/menu/pie-nong-thai';
 import { requireUser } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { db, transaction } from '@/lib/db';
 import { FULFILMENTS, orderLines, participants, rounds, type Fulfilment } from '@/lib/db/schema';
 import { canStartToday, reopenCutoff, validateCutoff } from '@/lib/time';
 
@@ -188,34 +188,38 @@ export async function addLine(roundId: string, code: string): Promise<void> {
 	if (!item) throw new Error('Unknown menu item');
 	const step = item.minQty ?? 1;
 
-	// Picking food means you're in.
-	await db().execute(sql`
-		insert into ${participants} (round_id, user_id, status, updated_at)
-		select ${roundId}, ${user.id}, 'in', now()
-		where ${roundIsOpen(roundId)}
-		on conflict (round_id, user_id) do update set status = 'in', updated_at = now()
-	`);
-
-	// Bump the oldest note-less line for the same item (the one the picker shows), else add one.
-	const bumped = await db().execute(sql`
-		update ${orderLines} set qty = least(qty + 1, ${MAX_QTY})
-		where id = (
-			select id from ${orderLines}
-			where round_id = ${roundId} and user_id = ${user.id} and item_code = ${code} and note is null
-			order by created_at, id
-			limit 1
-		)
-		and ${roundIsOpen(roundId)}
-		returning 1
-	`);
-
-	if (rowCount(bumped) === 0) {
-		await db().execute(sql`
+	// One transaction, so adds from two tabs can't both miss the existing line and insert twice.
+	await transaction([
+		// Picking food means you're in. The upsert locks my participant row until the transaction
+		// ends, so a second add (or a pass) from another tab waits here, then sees this one's line.
+		sql`
+			insert into ${participants} (round_id, user_id, status, updated_at)
+			select ${roundId}, ${user.id}, 'in', now()
+			where ${roundIsOpen(roundId)}
+			on conflict (round_id, user_id) do update set status = 'in', updated_at = now()
+		`,
+		// Bump the oldest note-less line for the same item (the one the picker shows)...
+		sql`
+			update ${orderLines} set qty = least(qty + 1, ${MAX_QTY})
+			where id = (
+				select id from ${orderLines}
+				where round_id = ${roundId} and user_id = ${user.id} and item_code = ${code} and note is null
+				order by created_at, id
+				limit 1
+			)
+			and ${roundIsOpen(roundId)}
+		`,
+		// ...or, if there is none, add one.
+		sql`
 			insert into ${orderLines} (round_id, user_id, item_code, qty, unit_cents)
 			select ${roundId}, ${user.id}, ${code}, ${step}, ${item.cents}
 			where ${roundIsOpen(roundId)}
-		`);
-	}
+			and not exists (
+				select 1 from ${orderLines}
+				where round_id = ${roundId} and user_id = ${user.id} and item_code = ${code} and note is null
+			)
+		`
+	]);
 	refresh();
 }
 
