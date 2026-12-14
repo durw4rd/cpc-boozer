@@ -47,7 +47,7 @@ export function StartForm({ defaultCutoff, deliveryFee, pinned = true }: { defau
 			</fieldset>
 
 			{state?.error && (
-				<p role="alert" className="border-2 border-chilli p-3 font-semibold text-chilli">
+				<p role="alert" className="border-2 border-chilli p-3 font-semibold text-chilli-dark">
 					{state.error}
 				</p>
 			)}

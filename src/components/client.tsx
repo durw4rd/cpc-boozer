@@ -53,7 +53,7 @@ export function Countdown({ cutoffIso, cutoffLabel }: { cutoffIso: string; cutof
 
 	const urgent = left !== null && left <= 10;
 	return (
-		<span className={urgent ? 'font-bold text-chilli' : 'font-semibold'}>
+		<span className={urgent ? 'font-bold text-chilli-dark' : 'font-semibold'}>
 			Closes {cutoffLabel}
 			{left !== null && left > 0 && <> · {left} min left</>}
 		</span>

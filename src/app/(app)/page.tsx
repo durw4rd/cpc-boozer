@@ -139,6 +139,9 @@ function JoinScreen({ state }: { state: RoundState }) {
 			<Section label="In" right={state.in.length}>
 				<Names people={state.in} />
 			</Section>
+			<MoreActions>
+				<CancelOrder state={state} />
+			</MoreActions>
 			<ActionBar>
 				<form action={setParticipation}>
 					<input type="hidden" name="roundId" value={state.round.id} />
@@ -166,6 +169,9 @@ function OutScreen({ state }: { state: RoundState }) {
 			<Section label="In" right={state.in.length}>
 				<Names people={state.in} />
 			</Section>
+			<MoreActions>
+				<CancelOrder state={state} />
+			</MoreActions>
 			<ActionBar>
 				<form action={setParticipation}>
 					<input type="hidden" name="roundId" value={state.round.id} />
@@ -185,6 +191,9 @@ function PickScreen({ state }: { state: RoundState }) {
 				Pick your <span className="text-chilli">food</span>
 			</Title>
 			<RoundInfo state={state} />
+			<MoreActions>
+				<CancelOrder state={state} />
+			</MoreActions>
 			<ActionBar>
 				<ButtonLink href="/menu">Open the menu</ButtonLink>
 				<form action={setParticipation}>
@@ -237,22 +246,38 @@ function WaitingScreen({ state, user }: { state: RoundState; user: SessionUser }
 				</RoundForm>
 			</Section>
 
-			<details className="mt-8 text-mute">
-				<summary className="min-h-12 cursor-pointer py-3 font-semibold">More</summary>
+			<MoreActions>
 				<form action={setParticipation}>
 					<input type="hidden" name="roundId" value={state.round.id} />
 					<input type="hidden" name="status" value="out" />
 					<Submit className={btn.quiet}>Pass after all (removes your food)</Submit>
 				</form>
-				<RoundForm action={cancelRound} roundId={state.round.id}>
-					<Submit className={btn.quiet}>Cancel the whole order</Submit>
-				</RoundForm>
-			</details>
+				<CancelOrder state={state} />
+			</MoreActions>
 
 			<ActionBar>
 				<ButtonLink href="/overview">See the whole order</ButtonLink>
 			</ActionBar>
 		</Screen>
+	);
+}
+
+/** Secondary actions, folded away so the one primary action stays obvious. */
+function MoreActions({ children }: { children: React.ReactNode }) {
+	return (
+		<details className="mt-8 text-mute">
+			<summary className="min-h-12 cursor-pointer py-3 font-semibold">More</summary>
+			{children}
+		</details>
+	);
+}
+
+/** Anyone can call the order off: nobody's hungry, nobody's ordered, or the restaurant said no. */
+function CancelOrder({ state }: { state: RoundState }) {
+	return (
+		<RoundForm action={cancelRound} roundId={state.round.id}>
+			<Submit className={btn.quiet}>Cancel the whole order</Submit>
+		</RoundForm>
 	);
 }
 
@@ -274,13 +299,13 @@ function CallerScreen({ state, now }: { state: RoundState; now: Date }) {
 				Call it <span className="text-chilli">in</span>
 			</Title>
 			<PhoneScript state={state} />
-			<details className="mt-8 text-mute">
-				<summary className="min-h-12 cursor-pointer py-3 font-semibold">Not you after all?</summary>
+			<MoreActions>
 				<RoundForm action={releaseCaller} roundId={state.round.id}>
 					<Submit className={btn.quiet}>Let someone else call</Submit>
 				</RoundForm>
 				<Reopen state={state} now={now} />
-			</details>
+				<CancelOrder state={state} />
+			</MoreActions>
 			<ActionBar>
 				<RoundForm action={markCalled} roundId={state.round.id}>
 					<Submit className={btn.primary}>Done, it&apos;s ordered</Submit>
@@ -323,12 +348,10 @@ function ClosedScreen({ state, user, now, unclaimed }: { state: RoundState; user
 				See the whole order
 			</Link>
 
-			{reopenCutoff(now, state.round.cutoffAt) && (
-				<details className="mt-6 text-mute">
-					<summary className="min-h-12 cursor-pointer py-3 font-semibold">Someone forgot?</summary>
-					<Reopen state={state} now={now} />
-				</details>
-			)}
+			<MoreActions>
+				<Reopen state={state} now={now} />
+				<CancelOrder state={state} />
+			</MoreActions>
 
 			{unclaimed && (
 				<ActionBar>

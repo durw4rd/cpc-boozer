@@ -39,7 +39,7 @@ export function AuthForm({
 				/>
 			</label>
 			{state?.error && (
-				<p role="alert" className="border-2 border-chilli p-3 font-semibold text-chilli">
+				<p role="alert" className="border-2 border-chilli p-3 font-semibold text-chilli-dark">
 					{state.error}
 				</p>
 			)}

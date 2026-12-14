@@ -7,6 +7,8 @@ import { euro } from '@/lib/money';
 import { categories, getItem, itemTitle, matchesQuery, type MenuItem } from '@/menu/pie-nong-thai';
 import { btn, DishLine } from './ui';
 
+const SAVE_ERROR = 'That did not save. Check your connection and try again.';
+
 export type MyLine = { id: string; itemCode: string; qty: number; unitCents: number; note: string | null };
 
 type Change = { type: 'add'; code: string } | { type: 'qty'; id: string; qty: number };
@@ -39,7 +41,7 @@ export function MenuPicker({ roundId, lines }: { roundId: string; lines: MyLine[
 			try {
 				await action();
 			} catch {
-				setError('That did not save. Check your connection and try again.');
+				setError(SAVE_ERROR);
 			}
 		});
 	};
@@ -91,7 +93,7 @@ export function MenuPicker({ roundId, lines }: { roundId: string; lines: MyLine[
 				)}
 			</div>
 
-			{error && <p className="my-3 border-2 border-chilli p-3 font-semibold text-chilli">{error}</p>}
+			{error && <p className="my-3 border-2 border-chilli p-3 font-semibold text-chilli-dark">{error}</p>}
 
 			{visible.length === 0 && <p className="py-8 text-lg text-mute">Nothing matches “{query}”.</p>}
 
@@ -187,7 +189,15 @@ export function MenuPicker({ roundId, lines }: { roundId: string; lines: MyLine[
 													aria-label="Note for the kitchen"
 													onBlur={(e) => {
 														const v = e.currentTarget.value.trim();
-														if (v !== (l.note ?? '')) startTransition(() => setLineNote(l.id, v));
+														if (v === (l.note ?? '')) return;
+														setError(null);
+														startTransition(async () => {
+															try {
+																await setLineNote(l.id, v);
+															} catch {
+																setError(SAVE_ERROR);
+															}
+														});
 													}}
 													className="h-12 min-w-0 flex-1 border-b-2 border-ink bg-transparent px-1 placeholder:text-mute"
 												/>

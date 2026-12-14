@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { io } from 'next/cache';
 import { Suspense } from 'react';
-import { Countdown } from '@/components/client';
+import { AutoRefresh, Countdown } from '@/components/client';
 import { MenuPicker } from '@/components/MenuPicker';
 import { StepHeader } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
@@ -32,6 +32,8 @@ async function Menu() {
 	return (
 		<>
 			<StepHeader current={2} />
+			{/* Picks up an early close or cancel; the page then redirects home. */}
+			<AutoRefresh />
 			<main className="flex flex-1 flex-col px-5 pb-40 pt-4">
 				<h1 className="display text-5xl">
 					Pick your <span className="text-chilli">food</span>

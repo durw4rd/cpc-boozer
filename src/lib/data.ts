@@ -71,6 +71,16 @@ export async function getRoundState(round: Round, now: Date): Promise<RoundState
 			})
 			.from(orderLines)
 			.innerJoin(users, eq(orderLines.userId, users.id))
+			// Only food of people who are in counts. Passing deletes your lines, but a pass racing an
+			// add from another tab could leave one behind; it must not reach the phone script.
+			.innerJoin(
+				participants,
+				and(
+					eq(participants.roundId, orderLines.roundId),
+					eq(participants.userId, orderLines.userId),
+					eq(participants.status, 'in')
+				)
+			)
 			.where(eq(orderLines.roundId, round.id))
 			.orderBy(asc(orderLines.createdAt))
 	]);

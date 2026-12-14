@@ -110,7 +110,7 @@ export function DishLine({
 			<div className="min-w-0 flex-1">
 				<div className={`font-semibold leading-tight ${big ? 'text-xl' : 'text-base'}`}>{english}</div>
 				<div className="text-sm text-mute">{thai}</div>
-				{note && <div className="mt-1 text-sm font-semibold text-chilli">Note: {note}</div>}
+				{note && <div className="mt-1 text-sm font-semibold text-chilli-dark">Note: {note}</div>}
 			</div>
 			{qty !== undefined && (
 				<div className="shrink-0 text-right">
