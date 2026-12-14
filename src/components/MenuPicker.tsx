@@ -210,9 +210,13 @@ export function MenuPicker({ roundId, lines }: { roundId: string; lines: MyLine[
 					)}
 					<div className="pb-safe border-t-2 border-ink bg-paper px-5 pt-3">
 						{count === 0 ? (
-							<p className="flex h-16 items-center justify-center text-center text-lg font-semibold text-mute">
-								Tap a number to add it
-							</p>
+							// The home-screen app has no browser back button, so always offer a way out.
+							<div className="flex gap-2">
+								<p className="flex h-16 flex-1 items-center text-lg font-semibold text-mute">Tap a number to add it</p>
+								<Link href="/" className={`${btn.secondary} h-16! w-auto! px-6`}>
+									Back
+								</Link>
+							</div>
 						) : (
 							<div className="flex gap-2">
 								<button

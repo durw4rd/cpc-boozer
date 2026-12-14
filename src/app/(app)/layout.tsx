@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { logout } from '@/app/(auth)/actions';
 import { getUser } from '@/lib/auth';
@@ -19,9 +20,9 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
 	return (
 		<>
 			<div className="flex h-12 items-center justify-between px-5">
-				<span className="display text-xl">
+				<Link href="/" className="display text-xl">
 					Thai <span className="text-chilli">order</span>
-				</span>
+				</Link>
 				<Suspense fallback={null}>
 					<Who />
 				</Suspense>
