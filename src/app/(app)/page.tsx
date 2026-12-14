@@ -10,7 +10,7 @@ import { requireUser, type SessionUser } from '@/lib/auth';
 import { getCurrentRound, getRoundState, participationOf, type RoundState } from '@/lib/data';
 import { nextStep, stepNumber, type Step } from '@/lib/flow';
 import { euro } from '@/lib/money';
-import { canStartToday, defaultCutoff, formatTime } from '@/lib/time';
+import { canStartToday, defaultCutoff, formatTime, reopenCutoff } from '@/lib/time';
 import { totalsByPerson } from '@/lib/totals';
 import { restaurant } from '@/menu/pie-nong-thai';
 
@@ -36,7 +36,15 @@ async function Home() {
 	await io(); // fresh clock per request
 	const now = new Date();
 
-	if (!round) return <StartScreen now={now} />;
+	if (!round) {
+		// Keep polling so this screen turns into "You in?" when someone else starts an order.
+		return (
+			<>
+				<AutoRefresh />
+				<StartScreen now={now} />
+			</>
+		);
+	}
 
 	const state = await getRoundState(round, now);
 	const myLines = state.lines.filter((l) => l.userId === user.id);
@@ -69,9 +77,9 @@ function StepScreen({ step, state, user, now }: { step: Step; state: RoundState;
 			return <WaitingScreen state={state} user={user} />;
 		case 'locked':
 			return step.role === 'caller' ? (
-				<CallerScreen state={state} />
+				<CallerScreen state={state} now={now} />
 			) : (
-				<ClosedScreen state={state} user={user} unclaimed={step.role === 'unclaimed'} />
+				<ClosedScreen state={state} user={user} now={now} unclaimed={step.role === 'unclaimed'} />
 			);
 		case 'called':
 			return <CalledScreen state={state} user={user} now={now} />;
@@ -248,7 +256,18 @@ function WaitingScreen({ state, user }: { state: RoundState; user: SessionUser }
 	);
 }
 
-function CallerScreen({ state }: { state: RoundState }) {
+/** Reopen button, labelled with the time it would reopen until. Hidden when it's too late tonight. */
+function Reopen({ state, now }: { state: RoundState; now: Date }) {
+	const until = reopenCutoff(now, state.round.cutoffAt);
+	if (!until) return null;
+	return (
+		<RoundForm action={reopenRound} roundId={state.round.id}>
+			<Submit className={btn.quiet}>Reopen until {formatTime(until)}</Submit>
+		</RoundForm>
+	);
+}
+
+function CallerScreen({ state, now }: { state: RoundState; now: Date }) {
 	return (
 		<Screen>
 			<Title sub="Read the numbers out. The restaurant knows the Thai names and the Dutch words under them.">
@@ -260,9 +279,7 @@ function CallerScreen({ state }: { state: RoundState }) {
 				<RoundForm action={releaseCaller} roundId={state.round.id}>
 					<Submit className={btn.quiet}>Let someone else call</Submit>
 				</RoundForm>
-				<RoundForm action={reopenRound} roundId={state.round.id}>
-					<Submit className={btn.quiet}>Reopen for 15 minutes</Submit>
-				</RoundForm>
+				<Reopen state={state} now={now} />
 			</details>
 			<ActionBar>
 				<RoundForm action={markCalled} roundId={state.round.id}>
@@ -273,7 +290,7 @@ function CallerScreen({ state }: { state: RoundState }) {
 	);
 }
 
-function ClosedScreen({ state, user, unclaimed }: { state: RoundState; user: SessionUser; unclaimed: boolean }) {
+function ClosedScreen({ state, user, now, unclaimed }: { state: RoundState; user: SessionUser; now: Date; unclaimed: boolean }) {
 	const mine = state.lines.filter((l) => l.userId === user.id);
 	return (
 		<Screen>
@@ -306,12 +323,12 @@ function ClosedScreen({ state, user, unclaimed }: { state: RoundState; user: Ses
 				See the whole order
 			</Link>
 
-			<details className="mt-6 text-mute">
-				<summary className="min-h-12 cursor-pointer py-3 font-semibold">Someone forgot?</summary>
-				<RoundForm action={reopenRound} roundId={state.round.id}>
-					<Submit className={btn.quiet}>Reopen for 15 minutes</Submit>
-				</RoundForm>
-			</details>
+			{reopenCutoff(now, state.round.cutoffAt) && (
+				<details className="mt-6 text-mute">
+					<summary className="min-h-12 cursor-pointer py-3 font-semibold">Someone forgot?</summary>
+					<Reopen state={state} now={now} />
+				</details>
+			)}
 
 			{unclaimed && (
 				<ActionBar>

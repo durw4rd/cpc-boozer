@@ -394,11 +394,16 @@ function fold(s: string): string {
 		.toLowerCase();
 }
 
-/** True if the query matches the code, English name, Thai name or label (accent-insensitive). */
+const lowerCodes = new Set(items.map((i) => i.code.toLowerCase()));
+
+/**
+ * True if the query matches the code, English name, Thai name or label (accent-insensitive).
+ * A query that is exactly a menu number matches only that item ("10" is #10, not #103).
+ */
 export function matchesQuery(item: MenuItem, query: string): boolean {
 	const q = fold(query.trim());
 	if (!q) return true;
-	if (item.code.toLowerCase() === q) return true;
+	if (lowerCodes.has(q)) return item.code.toLowerCase() === q;
 	const hay = fold(
 		[item.code, item.englishName, item.thaiName, item.labelEn ?? '', item.labelNl ?? '', item.descEn].join(' ')
 	);

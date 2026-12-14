@@ -7,6 +7,7 @@ export const TZ = process.env.ORDER_TZ || 'Europe/Amsterdam';
 export const LATEST_CUTOFF_MIN = restaurant.closesAt - 30;
 /** A cut-off must be at least this far in the future. */
 export const MIN_LEAD_MS = 5 * 60 * 1000;
+const REOPEN_MS = 15 * 60 * 1000;
 
 type Parts = { year: number; month: number; day: number; hour: number; minute: number };
 
@@ -76,6 +77,17 @@ export function validateCutoff(hhmm: string, now: Date): CutoffCheck {
 /** True if a round can still be started today. */
 export function canStartToday(now: Date): boolean {
 	return minutesOfDay(now) + MIN_LEAD_MS / 60000 <= LATEST_CUTOFF_MIN;
+}
+
+/**
+ * New cut-off when reopening a closed order: at least 15 minutes from now (or the current cut-off
+ * if later), never past today's latest cut-off. Null when less than 5 minutes would be left.
+ */
+export function reopenCutoff(now: Date, current: Date): Date | null {
+	const latest = atAmsterdamMinutes(now, LATEST_CUTOFF_MIN).getTime();
+	if (latest - now.getTime() < MIN_LEAD_MS) return null;
+	const wanted = Math.max(current.getTime(), now.getTime() + REOPEN_MS);
+	return new Date(Math.min(wanted, latest));
 }
 
 /** Suggested cut-off as "HH:MM": 45 minutes from now rounded up to the quarter, capped at the latest cut-off. */

@@ -10,8 +10,11 @@ export function StartForm({ defaultCutoff, deliveryFee, pinned = true }: { defau
 	// React resets the form after each submit; put back what was sent so an error doesn't lose it.
 	const cutoff = state?.values?.cutoff || defaultCutoff;
 	const fulfilment = state?.values?.fulfilment || 'delivery';
+	// Re-key only on a returned state, not on the default: the page refreshes itself every 10 s and
+	// a new default (a quarter later) must not wipe a time someone is typing.
+	const formKey = state?.values ? `${state.values.cutoff}-${state.values.fulfilment}` : 'initial';
 	return (
-		<form action={action} key={`${cutoff}-${fulfilment}`} className="flex flex-col gap-6">
+		<form action={action} key={formKey} className="flex flex-col gap-6">
 			<label className="block">
 				<span className="text-sm font-bold uppercase tracking-widest">Orders close at</span>
 				<input

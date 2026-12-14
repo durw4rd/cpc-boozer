@@ -7,7 +7,7 @@ import { getItem } from '@/menu/pie-nong-thai';
 import { requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { FULFILMENTS, orderLines, participants, rounds, type Fulfilment } from '@/lib/db/schema';
-import { canStartToday, validateCutoff } from '@/lib/time';
+import { canStartToday, reopenCutoff, validateCutoff } from '@/lib/time';
 
 /** Returned by form actions. `values` echoes the submitted fields so the form can keep them after an error. */
 export type FormState = { error: string; values?: Record<string, string> } | null;
@@ -25,9 +25,14 @@ function isUniqueViolation(e: unknown): boolean {
 	return err?.code === '23505' || err?.cause?.code === '23505';
 }
 
-/** SQL guard: the round exists, is open and its cut-off has not passed. Evaluated by Postgres. */
+/**
+ * SQL guard: the round exists, is open and its cut-off has not passed. Evaluated by Postgres.
+ * `for share` locks the round row for the rest of the statement, so closing the round (an UPDATE
+ * on that row) waits for an in-flight line edit to commit, and an edit that queued behind a close
+ * re-checks the new status and does nothing. Whoever sees a closed order sees it frozen.
+ */
 function roundIsOpen(roundId: string) {
-	return sql`exists (select 1 from ${rounds} r where r.id = ${roundId} and r.status = 'open' and r.cutoff_at > now())`;
+	return sql`exists (select 1 from ${rounds} r where r.id = ${roundId} and r.status = 'open' and r.cutoff_at > now() for share)`;
 }
 
 /** Rows returned by a raw `... returning` statement. Same shape for the Neon HTTP and pg drivers. */
@@ -91,18 +96,17 @@ export async function releaseCaller(fd: FormData): Promise<void> {
 	refresh();
 }
 
-/** Reopen a closed order for at least another 15 minutes. */
+/** Reopen a closed order for another 15 minutes, never past the latest cut-off (21:00). */
 export async function reopenRound(fd: FormData): Promise<void> {
 	await requireUser();
 	const roundId = field(fd, 'roundId');
+	const [round] = await db().select({ cutoffAt: rounds.cutoffAt }).from(rounds).where(eq(rounds.id, roundId));
+	if (!round) return;
+	const cutoffAt = reopenCutoff(new Date(), round.cutoffAt);
+	if (!cutoffAt) return; // too late tonight; the UI hides the button
 	await db()
 		.update(rounds)
-		.set({
-			status: 'open',
-			callerId: null,
-			lockedAt: null,
-			cutoffAt: sql`greatest(${rounds.cutoffAt}, now() + interval '15 minutes')`
-		})
+		.set({ status: 'open', callerId: null, lockedAt: null, cutoffAt })
 		.where(and(eq(rounds.id, roundId), inArray(rounds.status, ['open', 'locked'])));
 	refresh();
 }
@@ -153,19 +157,25 @@ export async function setParticipation(fd: FormData): Promise<void> {
 	const roundId = field(fd, 'roundId');
 	const status = field(fd, 'status') === 'in' ? 'in' : 'out';
 
+	// One statement, so passing and dropping your food either both happen or neither does.
+	const dropLines =
+		status === 'out'
+			? sql`, dropped as (
+					delete from ${orderLines}
+					where round_id = ${roundId} and user_id = ${user.id} and exists (select 1 from p)
+				)`
+			: sql``;
 	const result = await db().execute(sql`
-		insert into ${participants} (round_id, user_id, status, updated_at)
-		select ${roundId}, ${user.id}, ${status}, now()
-		where ${roundIsOpen(roundId)}
-		on conflict (round_id, user_id) do update set status = excluded.status, updated_at = now()
-		returning 1
+		with p as (
+			insert into ${participants} (round_id, user_id, status, updated_at)
+			select ${roundId}, ${user.id}, ${status}, now()
+			where ${roundIsOpen(roundId)}
+			on conflict (round_id, user_id) do update set status = excluded.status, updated_at = now()
+			returning 1
+		)${dropLines}
+		select 1 from p
 	`);
 
-	if (rowCount(result) > 0 && status === 'out') {
-		await db()
-			.delete(orderLines)
-			.where(and(eq(orderLines.roundId, roundId), eq(orderLines.userId, user.id), roundIsOpen(roundId)));
-	}
 	if (rowCount(result) > 0 && status === 'in' && field(fd, 'then') === 'menu') redirect('/menu');
 	refresh();
 }
@@ -186,22 +196,20 @@ export async function addLine(roundId: string, code: string): Promise<void> {
 		on conflict (round_id, user_id) do update set status = 'in', updated_at = now()
 	`);
 
-	// Bump an existing note-less line for the same item, else add one.
-	const bumped = await db()
-		.update(orderLines)
-		.set({ qty: sql`least(${orderLines.qty} + 1, ${MAX_QTY})` })
-		.where(
-			and(
-				eq(orderLines.roundId, roundId),
-				eq(orderLines.userId, user.id),
-				eq(orderLines.itemCode, code),
-				isNull(orderLines.note),
-				roundIsOpen(roundId)
-			)
+	// Bump the oldest note-less line for the same item (the one the picker shows), else add one.
+	const bumped = await db().execute(sql`
+		update ${orderLines} set qty = least(qty + 1, ${MAX_QTY})
+		where id = (
+			select id from ${orderLines}
+			where round_id = ${roundId} and user_id = ${user.id} and item_code = ${code} and note is null
+			order by created_at, id
+			limit 1
 		)
-		.returning({ id: orderLines.id });
+		and ${roundIsOpen(roundId)}
+		returning 1
+	`);
 
-	if (bumped.length === 0) {
+	if (rowCount(bumped) === 0) {
 		await db().execute(sql`
 			insert into ${orderLines} (round_id, user_id, item_code, qty, unit_cents)
 			select ${roundId}, ${user.id}, ${code}, ${step}, ${item.cents}

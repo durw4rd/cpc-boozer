@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canStartToday, defaultCutoff, formatTime, parseCutoff, validateCutoff } from './time';
+import { canStartToday, defaultCutoff, formatTime, parseCutoff, reopenCutoff, validateCutoff } from './time';
 
 describe('Amsterdam times', () => {
 	it('parses a cut-off in winter (UTC+1) and summer (UTC+2)', () => {
@@ -32,5 +32,19 @@ describe('Amsterdam times', () => {
 	it('stops new rounds when there is no room left before 21:00', () => {
 		expect(canStartToday(new Date('2026-12-14T19:50:00Z'))).toBe(true); // 20:50
 		expect(canStartToday(new Date('2026-12-14T19:58:00Z'))).toBe(false); // 20:58
+	});
+
+	it('reopens for at least 15 minutes but never past 21:00', () => {
+		const past = new Date('2026-12-14T17:00:00Z'); // old cut-off 18:00
+		// 18:30 → 18:45
+		expect(reopenCutoff(new Date('2026-12-14T17:30:00Z'), past)).toEqual(new Date('2026-12-14T17:45:00Z'));
+		// Closed early at 18:10 with the cut-off still at 19:00 → keeps 19:00
+		const later = new Date('2026-12-14T18:00:00Z');
+		expect(reopenCutoff(new Date('2026-12-14T17:10:00Z'), later)).toEqual(later);
+		// 20:50 → capped at 21:00
+		expect(reopenCutoff(new Date('2026-12-14T19:50:00Z'), past)).toEqual(new Date('2026-12-14T20:00:00Z'));
+		// 20:57 and 21:20 → too late
+		expect(reopenCutoff(new Date('2026-12-14T19:57:00Z'), past)).toBeNull();
+		expect(reopenCutoff(new Date('2026-12-14T20:20:00Z'), past)).toBeNull();
 	});
 });

@@ -71,6 +71,9 @@ describe('menu', () => {
 		expect(matchesQuery(getItem('2')!, 'sate')).toBe(true);
 		expect(matchesQuery(getItem('63')!, 'pad thai')).toBe(false);
 		// An exact number does not also match longer numbers by substring.
-		expect(items.filter((i) => matchesQuery(i, '10')).map((i) => i.code)).toContain('10');
+		expect(items.filter((i) => matchesQuery(i, '10')).map((i) => i.code)).toEqual(['10']);
+		expect(items.filter((i) => matchesQuery(i, '4g')).map((i) => i.code)).toEqual(['4G']);
+		// Not a menu number on its own, so it still finds every code containing it.
+		expect(items.filter((i) => matchesQuery(i, '4')).map((i) => i.code)).toEqual(expect.arrayContaining(['4G', '4K', '14', '104']));
 	});
 });
