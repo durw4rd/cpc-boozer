@@ -198,26 +198,24 @@ export async function addLine(roundId: string, code: string): Promise<void> {
 			where ${roundIsOpen(roundId)}
 			on conflict (round_id, user_id) do update set status = 'in', updated_at = now()
 		`,
-		// Bump the oldest note-less line for the same item (the one the picker shows)...
+		// Bump the oldest note-less line for the same item (the one the picker shows), or add one if
+		// the bump found none. One statement, so the insert depends only on what the bump did.
 		sql`
-			update ${orderLines} set qty = least(qty + 1, ${MAX_QTY})
-			where id = (
-				select id from ${orderLines}
-				where round_id = ${roundId} and user_id = ${user.id} and item_code = ${code} and note is null
-				order by created_at, id
-				limit 1
+			with bumped as (
+				update ${orderLines} set qty = least(qty + 1, ${MAX_QTY})
+				where id = (
+					select id from ${orderLines}
+					where round_id = ${roundId} and user_id = ${user.id} and item_code = ${code} and note is null
+					order by created_at, id
+					limit 1
+				)
+				and ${roundIsOpen(roundId)}
+				returning 1
 			)
-			and ${roundIsOpen(roundId)}
-		`,
-		// ...or, if there is none, add one.
-		sql`
 			insert into ${orderLines} (round_id, user_id, item_code, qty, unit_cents)
 			select ${roundId}, ${user.id}, ${code}, ${step}, ${item.cents}
 			where ${roundIsOpen(roundId)}
-			and not exists (
-				select 1 from ${orderLines}
-				where round_id = ${roundId} and user_id = ${user.id} and item_code = ${code} and note is null
-			)
+			and not exists (select 1 from bumped)
 		`
 	]);
 	refresh();
