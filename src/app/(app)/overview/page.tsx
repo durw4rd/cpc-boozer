@@ -41,7 +41,7 @@ async function Overview() {
 			<Tabs
 				tabs={[
 					{ id: 'people', label: 'By person', content: <People state={state} meId={user.id} /> },
-					{ id: 'script', label: 'Phone script', content: <PhoneScript state={state} /> }
+					{ id: 'script', label: 'Phone script', content: <PhoneScript state={state} meId={user.id} /> }
 				]}
 			/>
 			<div className="fixed inset-x-0 bottom-0 z-20">

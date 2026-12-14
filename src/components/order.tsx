@@ -10,16 +10,30 @@ export function grandTotal(state: RoundState): number {
 	return food + (food > 0 ? state.deliveryFeeCents : 0);
 }
 
-/** What the caller reads out: number first, Thai name and Dutch word under it. */
-export function PhoneScript({ state }: { state: RoundState }) {
+/** Why someone can't dial yet. Null for the claimed caller of a closed order: they can. */
+function dialBlocker(state: RoundState, meId: string): string | null {
+	if (state.status === 'called') return 'Already ordered.';
+	if (state.status === 'open') return 'Close the order and claim the call on the home screen before phoning, so nobody changes their food mid-call.';
+	if (!state.caller) return 'Claim the call on the home screen before phoning.';
+	if (state.caller.id !== meId) return `${state.caller.name} is calling.`;
+	return null;
+}
+
+/** What the caller reads out: number first, Thai name and Dutch word under it. Only the caller gets the call button. */
+export function PhoneScript({ state, meId }: { state: RoundState; meId: string }) {
 	const script = phoneScript(state.lines);
 	const total = grandTotal(state);
 	if (script.length === 0) return <p className="py-6 text-lg text-mute">Nobody has picked any food.</p>;
+	const blocker = dialBlocker(state, meId);
 	return (
 		<div>
-			<a href={`tel:${restaurant.phoneTel}`} className={`${btn.secondary} mt-2`}>
-				Call {restaurant.phoneDisplay}
-			</a>
+			{blocker ? (
+				<p className="mt-2 border-2 border-ink p-3 font-semibold">{blocker}</p>
+			) : (
+				<a href={`tel:${restaurant.phoneTel}`} className={`${btn.secondary} mt-2`}>
+					Call {restaurant.phoneDisplay}
+				</a>
+			)}
 			<p className="mt-2 text-sm text-mute">
 				{restaurant.name}, {restaurant.address}. Say {state.round.fulfilment === 'delivery' ? 'delivery' : 'pick-up'}.
 			</p>

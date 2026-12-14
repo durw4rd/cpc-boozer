@@ -77,7 +77,7 @@ function StepScreen({ step, state, user, now }: { step: Step; state: RoundState;
 			return <WaitingScreen state={state} user={user} />;
 		case 'locked':
 			return step.role === 'caller' ? (
-				<CallerScreen state={state} now={now} />
+				<CallerScreen state={state} user={user} now={now} />
 			) : (
 				<ClosedScreen state={state} user={user} now={now} unclaimed={step.role === 'unclaimed'} />
 			);
@@ -292,13 +292,13 @@ function Reopen({ state, now }: { state: RoundState; now: Date }) {
 	);
 }
 
-function CallerScreen({ state, now }: { state: RoundState; now: Date }) {
+function CallerScreen({ state, user, now }: { state: RoundState; user: SessionUser; now: Date }) {
 	return (
 		<Screen>
 			<Title sub="Read the numbers out. The restaurant knows the Thai names and the Dutch words under them.">
 				Call it <span className="text-chilli">in</span>
 			</Title>
-			<PhoneScript state={state} />
+			<PhoneScript state={state} meId={user.id} />
 			<MoreActions>
 				<RoundForm action={releaseCaller} roundId={state.round.id}>
 					<Submit className={btn.quiet}>Let someone else call</Submit>
