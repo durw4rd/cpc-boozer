@@ -209,6 +209,7 @@ export async function addLine(roundId: string, code: string): Promise<void> {
 					order by created_at, id
 					limit 1
 				)
+				and note is null -- re-checked if another tab saved a note on that line meanwhile
 				and ${roundIsOpen(roundId)}
 				returning 1
 			)
@@ -221,8 +222,13 @@ export async function addLine(roundId: string, code: string): Promise<void> {
 	refresh();
 }
 
-export async function setLineQty(lineId: string, qty: number): Promise<void> {
+/**
+ * One more (+1) or one less (-1). A delta, not a new total, so taps from two tabs both count.
+ * Dropping below the item's minimum removes the line.
+ */
+export async function changeLineQty(lineId: string, delta: number): Promise<void> {
 	const user = await requireUser();
+	if (delta !== 1 && delta !== -1) return;
 	const [line] = await db()
 		.select({ roundId: orderLines.roundId, itemCode: orderLines.itemCode })
 		.from(orderLines)
@@ -230,15 +236,19 @@ export async function setLineQty(lineId: string, qty: number): Promise<void> {
 	if (!line) return;
 
 	const min = getItem(line.itemCode)?.minQty ?? 1;
-	const mine = and(eq(orderLines.id, lineId), eq(orderLines.userId, user.id), roundIsOpen(line.roundId));
-	if (!Number.isInteger(qty) || qty < min) {
-		await db().delete(orderLines).where(mine);
-	} else {
-		await db()
-			.update(orderLines)
-			.set({ qty: Math.min(qty, MAX_QTY) })
-			.where(mine);
-	}
+	// Both branches re-check the row after any concurrent change to it, so they can't both act.
+	await db().execute(sql`
+		with changed as (
+			update ${orderLines} set qty = least(qty + ${delta}, ${MAX_QTY})
+			where id = ${lineId} and user_id = ${user.id} and qty + ${delta} >= ${min}
+			and ${roundIsOpen(line.roundId)}
+			returning 1
+		)
+		delete from ${orderLines}
+		where id = ${lineId} and user_id = ${user.id} and qty + ${delta} < ${min}
+		and ${roundIsOpen(line.roundId)}
+		and not exists (select 1 from changed)
+	`);
 	refresh();
 }
 

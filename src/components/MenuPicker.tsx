@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useOptimistic, useState, useTransition } from 'react';
-import { addLine, setLineNote, setLineQty } from '@/app/actions';
+import { addLine, changeLineQty, setLineNote } from '@/app/actions';
 import { euro } from '@/lib/money';
 import { categories, getItem, itemTitle, matchesQuery, type MenuItem } from '@/menu/pie-nong-thai';
 import { btn, DishLine } from './ui';
@@ -11,14 +11,15 @@ const SAVE_ERROR = 'That did not save. Check your connection and try again.';
 
 export type MyLine = { id: string; itemCode: string; qty: number; unitCents: number; note: string | null };
 
-type Change = { type: 'add'; code: string } | { type: 'qty'; id: string; qty: number };
+type Change = { type: 'add'; code: string } | { type: 'qty'; id: string; delta: 1 | -1 };
 
 function applyChange(lines: MyLine[], change: Change): MyLine[] {
 	if (change.type === 'qty') {
-		const min = getItem(lines.find((l) => l.id === change.id)?.itemCode ?? '')?.minQty ?? 1;
-		return change.qty < min
-			? lines.filter((l) => l.id !== change.id)
-			: lines.map((l) => (l.id === change.id ? { ...l, qty: change.qty } : l));
+		const line = lines.find((l) => l.id === change.id);
+		if (!line) return lines;
+		const min = getItem(line.itemCode)?.minQty ?? 1;
+		const qty = Math.min(line.qty + change.delta, 20);
+		return qty < min ? lines.filter((l) => l.id !== change.id) : lines.map((l) => (l === line ? { ...l, qty } : l));
 	}
 	const existing = lines.find((l) => l.itemCode === change.code && !l.note);
 	if (existing) return lines.map((l) => (l === existing ? { ...l, qty: Math.min(l.qty + 1, 20) } : l));
@@ -162,7 +163,7 @@ export function MenuPicker({ roundId, lines }: { roundId: string; lines: MyLine[
 														type="button"
 														aria-label={`One less ${item ? itemTitle(item) : l.itemCode}`}
 														disabled={pending}
-														onClick={() => run({ type: 'qty', id: l.id, qty: l.qty - 1 }, () => setLineQty(l.id, l.qty - 1))}
+														onClick={() => run({ type: 'qty', id: l.id, delta: -1 }, () => changeLineQty(l.id, -1))}
 														className="h-12 w-12 display text-3xl"
 													>
 														{l.qty - 1 < min ? '×' : '−'}
@@ -174,7 +175,7 @@ export function MenuPicker({ roundId, lines }: { roundId: string; lines: MyLine[
 														type="button"
 														aria-label={`One more ${item ? itemTitle(item) : l.itemCode}`}
 														disabled={pending || l.qty >= 20}
-														onClick={() => run({ type: 'qty', id: l.id, qty: l.qty + 1 }, () => setLineQty(l.id, l.qty + 1))}
+														onClick={() => run({ type: 'qty', id: l.id, delta: 1 }, () => changeLineQty(l.id, 1))}
 														className="h-12 w-12 display text-3xl"
 													>
 														+
