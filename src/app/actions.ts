@@ -236,8 +236,12 @@ export async function changeLineQty(lineId: string, delta: number): Promise<void
 	if (!line) return;
 
 	const min = getItem(line.itemCode)?.minQty ?? 1;
-	// Both branches re-check the row after any concurrent change to it, so they can't both act.
-	await db().execute(sql`
+	// Lock the round (shared) and then the line, in that order like addLine, before deciding. A
+	// concurrent change to the same line waits, and the decision below then sees its result.
+	await transaction([
+		sql`select 1 from ${rounds} where id = ${line.roundId} for share`,
+		sql`select 1 from ${orderLines} where id = ${lineId} and user_id = ${user.id} for update`,
+		sql`
 		with changed as (
 			update ${orderLines} set qty = least(qty + ${delta}, ${MAX_QTY})
 			where id = ${lineId} and user_id = ${user.id} and qty + ${delta} >= ${min}
@@ -248,7 +252,8 @@ export async function changeLineQty(lineId: string, delta: number): Promise<void
 		where id = ${lineId} and user_id = ${user.id} and qty + ${delta} < ${min}
 		and ${roundIsOpen(line.roundId)}
 		and not exists (select 1 from changed)
-	`);
+	`
+	]);
 	refresh();
 }
 
