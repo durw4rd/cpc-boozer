@@ -1,64 +1,45 @@
+import QRCode from 'qrcode';
 import { euro } from '@/lib/money';
 import type { RoundState } from '@/lib/data';
-import { foodTotal, phoneScript, phoneScriptText, totalsByPerson } from '@/lib/totals';
+import { epcPayload, formatIban } from '@/lib/payment';
+import { foodTotal, orderSummary, summaryText, totalsByPerson } from '@/lib/totals';
 import { restaurant } from '@/menu/pie-nong-thai';
 import { CopyButton } from './client';
 import { btn, DishLine, Section } from './ui';
 
 export function grandTotal(state: RoundState): number {
-	const food = foodTotal(state.lines);
-	return food + (food > 0 ? state.deliveryFeeCents : 0);
+	return foodTotal(state.lines);
 }
 
-/** Why someone can't dial yet. Null for the claimed caller of a closed order: they can. */
-function dialBlocker(state: RoundState, meId: string): string | null {
-	if (state.status === 'called') return 'Already ordered.';
-	if (state.status === 'open') return 'Close the order and claim the call on the home screen before phoning, so nobody changes their food mid-call.';
-	if (!state.caller) return 'Claim the call on the home screen before phoning.';
-	if (state.caller.id !== meId) return `${state.caller.name} is calling.`;
-	return null;
-}
-
-/** What the caller reads out: number first, Thai name and Dutch word under it. Only the caller gets the call button. */
-export function PhoneScript({ state, meId }: { state: RoundState; meId: string }) {
-	const script = phoneScript(state.lines);
+/** The whole order grouped by menu number, for the caller: number first, Thai name and Dutch word under it. */
+export function OrderSummary({ state }: { state: RoundState }) {
+	const summary = orderSummary(state.lines);
 	const total = grandTotal(state);
-	if (script.length === 0) return <p className="py-6 text-lg text-mute">Nobody has picked any food.</p>;
-	const blocker = dialBlocker(state, meId);
+	if (summary.length === 0) return <p className="py-6 text-lg text-mute">Nobody has picked any food.</p>;
 	return (
 		<div>
-			{blocker ? (
-				<p className="mt-2 border-2 border-ink p-3 font-semibold">{blocker}</p>
-			) : (
-				<a href={`tel:${restaurant.phoneTel}`} className={`${btn.secondary} mt-2`}>
-					Call {restaurant.phoneDisplay}
-				</a>
-			)}
-			<p className="mt-2 text-sm text-mute">
-				{restaurant.name}, {restaurant.address}. Say {state.round.fulfilment === 'delivery' ? 'delivery' : 'pick-up'}.
-			</p>
+			<a href={`tel:${restaurant.phoneTel}`} className={btn.secondary}>
+				Call {restaurant.phoneDisplay}
+			</a>
 			<div className="mt-4">
-				{script.map((s) => (
+				{summary.map((s) => (
 					<DishLine key={`${s.code}-${s.note ?? ''}`} code={s.code} qty={s.qty} note={s.note} big />
 				))}
 			</div>
 			<div className="mt-2 flex items-baseline justify-between border-t-2 border-ink pt-3">
-				<span className="text-sm font-bold uppercase tracking-widest">
-					Total{state.deliveryFeeCents > 0 ? ' incl. delivery' : ''}
-				</span>
+				<span className="text-sm font-bold uppercase tracking-widest">Total</span>
 				<span className="display text-4xl tabular-nums">{euro(total)}</span>
 			</div>
-			<CopyButton text={phoneScriptText(script, total, state.round.fulfilment)} className={`${btn.quiet} mt-3`} />
+			<CopyButton text={summaryText(summary, total)} className={`${btn.quiet} mt-3`} />
 		</div>
 	);
 }
 
-/** Who ordered what, and what each person owes. */
+/** Who ordered what. */
 export function People({ state, meId }: { state: RoundState; meId: string }) {
-	const totals = totalsByPerson(state.lines, state.deliveryFeeCents);
+	const totals = totalsByPerson(state.lines);
 	const ordered = new Set(totals.map((t) => t.userId));
 	const inWithoutFood = state.in.filter((p) => !ordered.has(p.id));
-	const payTo = state.caller;
 
 	return (
 		<div>
@@ -72,11 +53,6 @@ export function People({ state, meId }: { state: RoundState; meId: string }) {
 					{p.lines.map((l) => (
 						<DishLine key={l.id} code={l.itemCode} qty={l.qty} unitCents={l.unitCents} note={l.note} />
 					))}
-					{p.deliveryCents > 0 && (
-						<p className="text-right text-sm text-mute">
-							Food {euro(p.subtotalCents)} + delivery share {euro(p.deliveryCents)}
-						</p>
-					)}
 				</Section>
 			))}
 
@@ -97,11 +73,54 @@ export function People({ state, meId }: { state: RoundState; meId: string }) {
 					<span className="display text-5xl tabular-nums">{euro(grandTotal(state))}</span>
 				</div>
 			)}
-			{payTo && totals.length > 0 && (
-				<p className="mt-2 text-mute">
-					{payTo.id === meId ? 'You pay the restaurant. Everyone pays you back their total.' : `${payTo.name} pays the restaurant. Pay them back your total.`}
-				</p>
-			)}
 		</div>
+	);
+}
+
+/** Bank transfer details for the restaurant, with a SEPA QR code that has the amount filled in. */
+export function PayRestaurant({ totalCents }: { totalCents: number }) {
+	const { name, iban } = restaurant.bank;
+	const copy = 'h-12 shrink-0 border-2 border-ink px-4 font-bold active:bg-ink active:text-paper';
+	return (
+		<Section label={`Pay ${restaurant.name}`} right={<span className="display text-3xl tabular-nums">{euro(totalCents)}</span>}>
+			<dl>
+				<div className="flex items-center gap-3 border-b border-rule py-2">
+					<div className="min-w-0 flex-1">
+						<dt className="text-sm text-mute">IBAN</dt>
+						<dd className="text-lg font-semibold tabular-nums">{formatIban(iban)}</dd>
+					</div>
+					<CopyButton text={iban} label="Copy" className={copy} />
+				</div>
+				<div className="flex items-center gap-3 py-2">
+					<div className="min-w-0 flex-1">
+						<dt className="text-sm text-mute">Name</dt>
+						<dd className="text-lg font-semibold">{name}</dd>
+					</div>
+					<CopyButton text={name} label="Copy" className={copy} />
+				</div>
+			</dl>
+			<details className="mt-2">
+				<summary className="min-h-12 cursor-pointer py-3 font-semibold">QR code</summary>
+				<QrCode text={epcPayload(totalCents)} label={`Bank transfer of ${euro(totalCents)} to ${name}`} />
+			</details>
+		</Section>
+	);
+}
+
+function QrCode({ text, label }: { text: string; label: string }) {
+	const { size, data } = QRCode.create(text, { errorCorrectionLevel: 'M' }).modules;
+	let d = '';
+	for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (data[y * size + x]) d += `M${x} ${y}h1v1h-1z`;
+	const quiet = 4;
+	return (
+		<svg
+			role="img"
+			aria-label={label}
+			viewBox={`${-quiet} ${-quiet} ${size + 2 * quiet} ${size + 2 * quiet}`}
+			shapeRendering="crispEdges"
+			className="mx-auto block w-full max-w-64 bg-white"
+		>
+			<path d={d} fill="#000" />
+		</svg>
 	);
 }

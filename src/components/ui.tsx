@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ComponentProps, ReactNode } from 'react';
 import { euro } from '@/lib/money';
-import { getItem } from '@/menu/pie-nong-thai';
+import { getItem, proteinOf, type Protein } from '@/menu/pie-nong-thai';
 
 export const btn = {
 	primary:
@@ -87,6 +87,29 @@ export function Stamp({ children, tone = 'ink' }: { children: ReactNode; tone?: 
 	);
 }
 
+const PROTEIN_DOT: Record<Protein, string> = {
+	tofu: 'bg-p-tofu',
+	chicken: 'bg-p-chicken',
+	beef: 'bg-p-beef',
+	shrimp: 'bg-p-shrimp',
+	seafood: 'bg-p-seafood',
+	veg: 'bg-p-veg'
+};
+
+/** A small coloured dot for the protein. Decorative: the protein is always written next to it. */
+export function ProteinDot({ code, className = '' }: { code: string; className?: string }) {
+	const item = getItem(code);
+	const protein = item && proteinOf(item);
+	if (!protein) return null;
+	return (
+		<span
+			aria-hidden
+			title={protein}
+			className={`inline-block size-3 shrink-0 rounded-full border border-current/25 align-[-0.05em] ${PROTEIN_DOT[protein]} ${className}`}
+		/>
+	);
+}
+
 /** Number first, then English name + protein, then the Thai name and Dutch word as printed on the menu. */
 export function DishLine({
 	code,
@@ -108,7 +131,10 @@ export function DishLine({
 		<div className="flex items-start gap-3 border-b border-rule py-3 last:border-b-0">
 			<span className={`display shrink-0 tabular-nums ${big ? 'w-20 text-4xl' : 'w-14 text-3xl'}`}>{code}</span>
 			<div className="min-w-0 flex-1">
-				<div className={`font-semibold leading-tight ${big ? 'text-xl' : 'text-base'}`}>{english}</div>
+				<div className={`font-semibold leading-tight ${big ? 'text-xl' : 'text-base'}`}>
+					<ProteinDot code={code} className="mr-1.5" />
+					{english}
+				</div>
 				<div className="text-sm text-mute">{thai}</div>
 				{note && <div className="mt-1 text-sm font-semibold text-chilli-dark">Note: {note}</div>}
 			</div>

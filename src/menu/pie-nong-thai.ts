@@ -17,7 +17,8 @@ export const restaurant = {
 	/** Minutes after midnight, Europe/Amsterdam. */
 	opensAt: 17 * 60,
 	closesAt: 21 * 60 + 30,
-	deliveryCents: 300
+	/** Bank details as printed under the QR codes on the menu (the SEPA QR's BIC and name). */
+	bank: { name: 'PieNong Thai', iban: 'NL45ABNA0132982773', bic: 'ABNANL2A' }
 } as const;
 
 export type Variant = {
@@ -53,15 +54,15 @@ export type MenuItem = Variant & {
 	categoryId: string;
 };
 
-type Protein = readonly [en: string, nl: string];
-const TOFU: Protein = ['tofu', 'tofoe'];
-const CHICKEN: Protein = ['chicken', 'kip'];
-const BEEF: Protein = ['beef', 'biefstuk'];
-const SHRIMP: Protein = ['shrimps', 'garnalen'];
-const FISH: Protein = ['fish', 'vis'];
-const SQUID: Protein = ['squid', 'inktvis'];
+type Label = readonly [en: string, nl: string];
+const TOFU: Label = ['tofu', 'tofoe'];
+const CHICKEN: Label = ['chicken', 'kip'];
+const BEEF: Label = ['beef', 'biefstuk'];
+const SHRIMP: Label = ['shrimps', 'garnalen'];
+const FISH: Label = ['fish', 'vis'];
+const SQUID: Label = ['squid', 'inktvis'];
 
-function v(code: string, label: Protein | null, euros: number, minQty?: number): Variant {
+function v(code: string, label: Label | null, euros: number, minQty?: number): Variant {
 	return {
 		code,
 		labelEn: label?.[0] ?? null,
@@ -380,6 +381,24 @@ export const itemsByCode: ReadonlyMap<string, MenuItem> = new Map(items.map((i) 
 
 export function getItem(code: string): MenuItem | undefined {
 	return itemsByCode.get(code);
+}
+
+export type Protein = 'tofu' | 'chicken' | 'beef' | 'shrimp' | 'seafood' | 'veg';
+
+const PROTEIN_BY_LABEL: Record<string, Protein> = {
+	tofu: 'tofu',
+	chicken: 'chicken',
+	beef: 'beef',
+	shrimps: 'shrimp',
+	fish: 'seafood',
+	squid: 'seafood',
+	'mixed seafood': 'seafood',
+	vegetables: 'veg'
+};
+
+/** The main protein, from the variant label. Null when the label is not a protein (or there is none). */
+export function proteinOf(item: Pick<MenuItem, 'labelEn'>): Protein | null {
+	return (item.labelEn && PROTEIN_BY_LABEL[item.labelEn]) || null;
 }
 
 /** "Pad Thai · chicken" */

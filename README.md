@@ -1,12 +1,13 @@
-# Thai order
+# Pie-Nong-Thai order
 
 One group order from Pie-Nong-Thai, decided on your phone.
 
 1. **In?** Someone starts an order with a cut-off time. Everyone says in or pass.
-2. **Food.** Pick by menu number. Every dish shows its number, English name and Thai name.
-3. **Order.** See who ordered what and what each person owes. When the order closes, one person
-   claims the call and gets a phone script: numbers first, with the Thai names and Dutch protein
-   words the restaurant uses.
+2. **Food.** Pick by menu number. Every dish shows its number, English name and Thai name. Star
+   dishes to keep them at the top.
+3. **Order.** See who ordered what. When the order closes, one person claims the call and gets a
+   summary: numbers first, with the Thai names and Dutch protein words the restaurant uses. After
+   the call they get the restaurant's IBAN and a payment QR code with the total filled in.
 
 ## Run it
 

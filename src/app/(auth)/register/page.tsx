@@ -9,7 +9,7 @@ export default function RegisterPage() {
 				<br />
 				<span className="text-chilli">here</span>
 			</h1>
-			<p className="mb-8 mt-3 text-lg text-mute">Use the name your friends know you by. It shows on the order.</p>
+			<div className="mb-8" />
 			<AuthForm action={register} mode="register" />
 		</main>
 	);

@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import { getItem } from '@/menu/pie-nong-thai';
 import { requireUser } from '@/lib/auth';
 import { db, transaction } from '@/lib/db';
-import { FULFILMENTS, orderLines, participants, rounds, type Fulfilment } from '@/lib/db/schema';
+import { favourites, orderLines, participants, rounds } from '@/lib/db/schema';
 import { canStartToday, reopenCutoff, validateCutoff } from '@/lib/time';
 
 /** Returned by form actions. `values` echoes the submitted fields so the form can keep them after an error. */
@@ -47,18 +47,15 @@ export async function startRound(_prev: FormState, fd: FormData): Promise<FormSt
 	const now = new Date();
 	if (!canStartToday(now)) return { error: 'Too late for tonight. The kitchen closes at 21:30.' };
 
-	const f = field(fd, 'fulfilment');
-	const values = { cutoff: field(fd, 'cutoff'), fulfilment: f };
+	const values = { cutoff: field(fd, 'cutoff') };
 	const check = validateCutoff(values.cutoff, now);
 	if (!check.ok) return { error: check.error, values };
-
-	const fulfilment: Fulfilment = (FULFILMENTS as readonly string[]).includes(f) ? (f as Fulfilment) : 'delivery';
 
 	let roundId: string;
 	try {
 		const [row] = await db()
 			.insert(rounds)
-			.values({ createdBy: user.id, cutoffAt: check.cutoff, fulfilment })
+			.values({ createdBy: user.id, cutoffAt: check.cutoff })
 			.returning({ id: rounds.id });
 		roundId = row.id;
 	} catch (e) {
@@ -136,18 +133,6 @@ export async function cancelRound(fd: FormData): Promise<void> {
 		.set({ status: 'cancelled' })
 		.where(and(eq(rounds.id, roundId), inArray(rounds.status, ['open', 'locked'])));
 	redirect('/');
-}
-
-export async function setFulfilment(fd: FormData): Promise<void> {
-	await requireUser();
-	const roundId = field(fd, 'roundId');
-	const f = field(fd, 'fulfilment');
-	if (!(FULFILMENTS as readonly string[]).includes(f)) return;
-	await db()
-		.update(rounds)
-		.set({ fulfilment: f as Fulfilment })
-		.where(and(eq(rounds.id, roundId), inArray(rounds.status, ['open', 'locked'])));
-	refresh();
 }
 
 // ── Participation ──
@@ -269,5 +254,19 @@ export async function setLineNote(lineId: string, note: string): Promise<void> {
 		.update(orderLines)
 		.set({ note: clean })
 		.where(and(eq(orderLines.id, lineId), eq(orderLines.userId, user.id), roundIsOpen(line.roundId)));
+	refresh();
+}
+
+// ── Favourites ──
+
+/** Star or unstar a menu number for yourself. Works whether or not an order is running. */
+export async function setFavourite(code: string, on: boolean): Promise<void> {
+	const user = await requireUser();
+	if (!getItem(code)) return;
+	if (on) {
+		await db().insert(favourites).values({ userId: user.id, itemCode: code }).onConflictDoNothing();
+	} else {
+		await db().delete(favourites).where(and(eq(favourites.userId, user.id), eq(favourites.itemCode, code)));
+	}
 	refresh();
 }

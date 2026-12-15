@@ -6,9 +6,9 @@ const anton = Anton({ weight: '400', subsets: ['latin'], variable: '--font-anton
 const geist = Geist({ subsets: ['latin'], variable: '--font-geist' });
 
 export const metadata: Metadata = {
-	title: 'Thai order',
+	title: 'Pie-Nong-Thai order',
 	description: 'One group order from Pie-Nong-Thai.',
-	appleWebApp: { capable: true, title: 'Thai order', statusBarStyle: 'default' },
+	appleWebApp: { capable: true, title: 'Pie-Nong-Thai order', statusBarStyle: 'default' },
 	robots: { index: false, follow: false }
 };
 

@@ -49,6 +49,11 @@ export function AuthForm({
 			<Link href={mode === 'login' ? '/register' : '/login'} className={`${btn.quiet} justify-center`}>
 				{mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}
 			</Link>
+			{mode === 'login' && (
+				<Link href="/forgot" className={`${btn.quiet} -mt-3 justify-center text-mute`}>
+					Forgot your password?
+				</Link>
+			)}
 		</form>
 	);
 }

@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { io } from 'next/cache';
 import { Suspense } from 'react';
-import { AutoRefresh, Tabs } from '@/components/client';
-import { People, PhoneScript } from '@/components/order';
+import { AutoRefresh } from '@/components/client';
+import { People } from '@/components/order';
 import { btn, Stamp } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
 import { getCurrentRound, getRoundState } from '@/lib/data';
@@ -38,12 +38,7 @@ async function Overview() {
 			<h1 className="display mb-4 text-6xl">
 				The <span className="text-chilli">order</span>
 			</h1>
-			<Tabs
-				tabs={[
-					{ id: 'people', label: 'By person', content: <People state={state} meId={user.id} /> },
-					{ id: 'script', label: 'Phone script', content: <PhoneScript state={state} meId={user.id} /> }
-				]}
-			/>
+			<People state={state} meId={user.id} />
 			<div className="fixed inset-x-0 bottom-0 z-20">
 				<div className="pb-safe mx-auto max-w-[480px] border-t-2 border-ink bg-paper px-5 pt-3">
 					<Link href="/" className={btn.secondary}>

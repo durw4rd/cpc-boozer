@@ -1,8 +1,8 @@
 import 'server-only';
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
-import { restaurant } from '@/menu/pie-nong-thai';
+import { getItem } from '@/menu/pie-nong-thai';
 import { db } from './db';
-import { orderLines, participants, rounds, users, type Round } from './db/schema';
+import { favourites, orderLines, participants, rounds, users, type Round } from './db/schema';
 import { effectiveStatus } from './flow';
 import type { Line } from './totals';
 
@@ -49,7 +49,6 @@ export type RoundState = {
 	lines: Line[];
 	caller: Person | null;
 	createdBy: Person | null;
-	deliveryFeeCents: number;
 };
 
 export async function getRoundState(round: Round, now: Date): Promise<RoundState> {
@@ -72,7 +71,7 @@ export async function getRoundState(round: Round, now: Date): Promise<RoundState
 			.from(orderLines)
 			.innerJoin(users, eq(orderLines.userId, users.id))
 			// Only food of people who are in counts. Passing deletes your lines, but a pass racing an
-			// add from another tab could leave one behind; it must not reach the phone script.
+			// add from another tab could leave one behind; it must not reach the order.
 			.innerJoin(
 				participants,
 				and(
@@ -96,8 +95,7 @@ export async function getRoundState(round: Round, now: Date): Promise<RoundState
 		unanswered: people.filter((p) => !statusOf.has(p.id)),
 		lines: lineRows,
 		caller: round.callerId ? (byId.get(round.callerId) ?? null) : null,
-		createdBy: byId.get(round.createdBy) ?? null,
-		deliveryFeeCents: round.fulfilment === 'delivery' ? restaurant.deliveryCents : 0
+		createdBy: byId.get(round.createdBy) ?? null
 	};
 }
 
@@ -105,4 +103,14 @@ export function participationOf(state: RoundState, userId: string): 'in' | 'out'
 	if (state.in.some((p) => p.id === userId)) return 'in';
 	if (state.out.some((p) => p.id === userId)) return 'out';
 	return null;
+}
+
+/** The user's starred menu numbers that are still on the menu, oldest first. */
+export async function getFavourites(userId: string): Promise<string[]> {
+	const rows = await db()
+		.select({ code: favourites.itemCode })
+		.from(favourites)
+		.where(eq(favourites.userId, userId))
+		.orderBy(asc(favourites.createdAt));
+	return rows.map((r) => r.code).filter((code) => getItem(code));
 }

@@ -4,6 +4,7 @@ import {
 	index,
 	integer,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	unique,
@@ -32,8 +33,6 @@ export const sessions = pgTable('sessions', {
 
 export const ROUND_STATUSES = ['open', 'locked', 'called', 'cancelled'] as const;
 export type RoundStatus = (typeof ROUND_STATUSES)[number];
-export const FULFILMENTS = ['delivery', 'pickup'] as const;
-export type Fulfilment = (typeof FULFILMENTS)[number];
 
 export const rounds = pgTable(
 	'rounds',
@@ -44,7 +43,6 @@ export const rounds = pgTable(
 			.references(() => users.id),
 		cutoffAt: timestamp('cutoff_at', { withTimezone: true }).notNull(),
 		status: text('status').$type<RoundStatus>().notNull().default('open'),
-		fulfilment: text('fulfilment').$type<Fulfilment>().notNull().default('delivery'),
 		callerId: uuid('caller_id').references(() => users.id),
 		lockedAt: timestamp('locked_at', { withTimezone: true }),
 		calledAt: timestamp('called_at', { withTimezone: true }),
@@ -52,7 +50,6 @@ export const rounds = pgTable(
 	},
 	(t) => [
 		check('rounds_status_check', sql`${t.status} in ('open','locked','called','cancelled')`),
-		check('rounds_fulfilment_check', sql`${t.fulfilment} in ('delivery','pickup')`),
 		// At most one round can be open or locked at any time.
 		uniqueIndex('rounds_one_active')
 			.on(sql`(true)`)
@@ -100,6 +97,34 @@ export const orderLines = pgTable(
 		index('order_lines_round_idx').on(t.roundId)
 	]
 );
+
+/** Menu numbers someone starred; shown at the top of the menu. */
+export const favourites = pgTable(
+	'favourites',
+	{
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		itemCode: text('item_code').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.itemCode] })]
+);
+
+/**
+ * One-time links to set a new password. There is no email, so a signed-in friend makes the link
+ * and sends it. Only a SHA-256 of the token is stored.
+ */
+export const passwordResets = pgTable('password_resets', {
+	tokenHash: text('token_hash').primaryKey(),
+	userId: uuid('user_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+	usedAt: timestamp('used_at', { withTimezone: true }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
 
 export type User = typeof users.$inferSelect;
 export type Round = typeof rounds.$inferSelect;

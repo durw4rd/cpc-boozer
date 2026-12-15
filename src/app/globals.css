@@ -8,6 +8,14 @@
   --color-mute: #6b675f;
   --color-rule: #d9d4c7;
 
+  /* Protein dots on the menu: food colours, small enough not to compete with the chilli accent. */
+  --color-p-tofu: #efe2b0;
+  --color-p-chicken: #e8a33a;
+  --color-p-beef: #7d2f22;
+  --color-p-shrimp: #f4846a;
+  --color-p-seafood: #4d84a3;
+  --color-p-veg: #5c8f3a;
+
   --font-display: var(--font-anton), "Arial Narrow", sans-serif;
   --font-sans: var(--font-geist), system-ui, sans-serif;
 }
