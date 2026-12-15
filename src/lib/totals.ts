@@ -14,43 +14,27 @@ export type PersonTotal = {
 	userId: string;
 	userName: string;
 	lines: Line[];
-	subtotalCents: number;
-	deliveryCents: number;
 	totalCents: number;
 };
 
-/**
- * Per-person totals. The delivery fee is split evenly between people who ordered
- * something; leftover cents go to the first people alphabetically so the shares
- * add up exactly.
- */
-export function totalsByPerson(lines: Line[], deliveryFeeCents: number): PersonTotal[] {
+/** Per-person totals, alphabetical by name. */
+export function totalsByPerson(lines: Line[]): PersonTotal[] {
 	const byUser = new Map<string, Line[]>();
 	for (const line of lines) {
 		const list = byUser.get(line.userId) ?? [];
 		list.push(line);
 		byUser.set(line.userId, list);
 	}
-	const people = [...byUser.values()]
-		.map((ls) => ({ userId: ls[0].userId, userName: ls[0].userName, lines: ls }))
+	return [...byUser.values()]
+		.map((ls) => ({ userId: ls[0].userId, userName: ls[0].userName, lines: ls, totalCents: foodTotal(ls) }))
 		.sort((a, b) => a.userName.localeCompare(b.userName));
-
-	const n = people.length;
-	const base = n ? Math.floor(deliveryFeeCents / n) : 0;
-	const remainder = n ? deliveryFeeCents - base * n : 0;
-
-	return people.map((p, i) => {
-		const subtotalCents = p.lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
-		const deliveryCents = base + (i < remainder ? 1 : 0);
-		return { ...p, subtotalCents, deliveryCents, totalCents: subtotalCents + deliveryCents };
-	});
 }
 
 export function foodTotal(lines: Line[]): number {
 	return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
 }
 
-export type ScriptLine = {
+export type SummaryLine = {
 	code: string;
 	qty: number;
 	note: string | null;
@@ -63,11 +47,11 @@ export type ScriptLine = {
 const menuOrder = new Map(items.map((item, i) => [item.code, i]));
 
 /**
- * What to read out on the phone: one row per menu number (and per distinct note),
+ * The whole order as the restaurant needs it: one row per menu number (and per distinct note),
  * in menu order. Notes are compared case- and whitespace-insensitively.
  */
-export function phoneScript(lines: Line[]): ScriptLine[] {
-	const groups = new Map<string, ScriptLine>();
+export function orderSummary(lines: Line[]): SummaryLine[] {
+	const groups = new Map<string, SummaryLine>();
 	for (const line of lines) {
 		const note = line.note?.trim() || null;
 		const key = `${line.itemCode}\u0000${note?.toLowerCase().replace(/\s+/g, ' ') ?? ''}`;
@@ -94,12 +78,12 @@ export function phoneScript(lines: Line[]): ScriptLine[] {
 	});
 }
 
-/** Plain-text version of the phone script, for copying. */
-export function phoneScriptText(script: ScriptLine[], totalCents: number, fulfilment: 'delivery' | 'pickup'): string {
-	const rows = script.map((s) => {
+/** Plain-text version of the summary, for copying. */
+export function summaryText(summary: SummaryLine[], totalCents: number): string {
+	const rows = summary.map((s) => {
 		const label = s.labelNl ? ` (${s.labelNl})` : '';
 		const note = s.note ? `  [${s.note}]` : '';
 		return `${s.qty}x  #${s.code}  ${s.thaiName}${label}${note}`;
 	});
-	return [...rows, '', `${fulfilment === 'delivery' ? 'Delivery' : 'Pickup'} · total €${(totalCents / 100).toFixed(2)}`].join('\n');
+	return [...rows, '', `Total €${(totalCents / 100).toFixed(2)}`].join('\n');
 }

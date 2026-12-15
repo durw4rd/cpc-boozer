@@ -1,5 +1,6 @@
 import 'server-only';
 import bcrypt from 'bcryptjs';
+import { createHash } from 'node:crypto';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -13,11 +14,19 @@ export const SESSION_COOKIE = 'session';
 
 export type SessionUser = { id: string; name: string };
 
-function newSessionId(): string {
+/** 32 random bytes as hex: session ids and reset tokens. */
+export function newToken(): string {
 	const bytes = new Uint8Array(32);
 	crypto.getRandomValues(bytes);
 	return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** Reset tokens are stored hashed, so a database leak doesn't hand out working links. */
+export function hashToken(token: string): string {
+	return createHash('sha256').update(token).digest('hex');
+}
+
+export const MIN_PASSWORD = 6;
 
 export function hashPassword(password: string): Promise<string> {
 	return bcrypt.hash(password, SALT_ROUNDS);
@@ -29,7 +38,7 @@ export function verifyPassword(password: string, hash: string): Promise<boolean>
 
 /** Creates a session row and sets the cookie. Server Actions / Route Handlers only. */
 export async function startSession(userId: string): Promise<void> {
-	const id = newSessionId();
+	const id = newToken();
 	const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
 	await db().insert(sessions).values({ id, userId, expiresAt });
 	(await cookies()).set(SESSION_COOKIE, id, {

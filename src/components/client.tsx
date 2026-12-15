@@ -60,7 +60,7 @@ export function Countdown({ cutoffIso, cutoffLabel }: { cutoffIso: string; cutof
 	);
 }
 
-export function CopyButton({ text, className }: { text: string; className: string }) {
+export function CopyButton({ text, className, label = 'Copy as text' }: { text: string; className: string; label?: string }) {
 	const [copied, setCopied] = useState(false);
 	return (
 		<button
@@ -76,34 +76,7 @@ export function CopyButton({ text, className }: { text: string; className: strin
 				}
 			}}
 		>
-			{copied ? 'Copied' : 'Copy as text'}
+			{copied ? 'Copied' : label}
 		</button>
-	);
-}
-
-export function Tabs({ tabs }: { tabs: { id: string; label: string; content: ReactNode }[] }) {
-	const [active, setActive] = useState(tabs[0]?.id);
-	return (
-		<div>
-			<div role="tablist" className="sticky top-0 z-10 -mx-5 flex border-b-2 border-ink bg-paper px-5">
-				{tabs.map((t) => (
-					<button
-						key={t.id}
-						role="tab"
-						type="button"
-						aria-selected={t.id === active}
-						onClick={() => setActive(t.id)}
-						className={`h-12 flex-1 display text-xl ${t.id === active ? 'bg-ink text-paper' : 'text-ink'}`}
-					>
-						{t.label}
-					</button>
-				))}
-			</div>
-			{tabs.map((t) => (
-				<div key={t.id} role="tabpanel" hidden={t.id !== active} className="pt-2">
-					{t.content}
-				</div>
-			))}
-		</div>
 	);
 }

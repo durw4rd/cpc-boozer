@@ -5,7 +5,7 @@ import { AutoRefresh, Countdown } from '@/components/client';
 import { MenuPicker } from '@/components/MenuPicker';
 import { StepHeader } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
-import { getCurrentRound, getRoundState, participationOf } from '@/lib/data';
+import { getCurrentRound, getFavourites, getRoundState, participationOf } from '@/lib/data';
 import { formatTime } from '@/lib/time';
 
 export default function MenuPage() {
@@ -21,7 +21,7 @@ async function Menu() {
 	const round = await getCurrentRound();
 	if (!round) redirect('/');
 	await io();
-	const state = await getRoundState(round, new Date());
+	const [state, favourites] = await Promise.all([getRoundState(round, new Date()), getFavourites(user.id)]);
 	// Only an open round can be edited, and only by someone who hasn't passed.
 	if (state.status !== 'open' || participationOf(state, user.id) === 'out') redirect('/');
 
@@ -40,9 +40,8 @@ async function Menu() {
 				</h1>
 				<p className="mb-5 mt-2">
 					<Countdown cutoffIso={round.cutoffAt.toISOString()} cutoffLabel={formatTime(round.cutoffAt)} />
-					<span className="text-mute"> · tap a number to add it</span>
 				</p>
-				<MenuPicker roundId={round.id} lines={lines} />
+				<MenuPicker roundId={round.id} lines={lines} favourites={favourites} />
 			</main>
 		</>
 	);

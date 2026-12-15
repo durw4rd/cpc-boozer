@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categories, getItem, items, itemTitle, matchesQuery } from './pie-nong-thai';
+import { categories, getItem, items, itemTitle, matchesQuery, proteinOf } from './pie-nong-thai';
 
 // Every number and price as printed on the menu images (euros). Entered separately
 // from the module so a slip in the helper tables shows up here.
@@ -75,5 +75,14 @@ describe('menu', () => {
 		expect(items.filter((i) => matchesQuery(i, '4g')).map((i) => i.code)).toEqual(['4G']);
 		// Not a menu number on its own, so it still finds every code containing it.
 		expect(items.filter((i) => matchesQuery(i, '4')).map((i) => i.code)).toEqual(expect.arrayContaining(['4G', '4K', '14', '104']));
+	});
+
+	it('knows the protein of every labelled variant that has one', () => {
+		expect(['107', '108', '109', '111', '112', '5', '78', '25', '4G', '20', '6'].map((c) => proteinOf(getItem(c)!))).toEqual([
+			'shrimp', 'tofu', 'chicken', 'beef', 'shrimp', 'seafood', 'seafood', 'seafood', 'veg', null, null
+		]);
+		const labels = new Set(items.map((i) => i.labelEn).filter(Boolean));
+		const unknown = [...labels].filter((l) => !proteinOf({ labelEn: l }));
+		expect(unknown).toEqual(['glass noodles']);
 	});
 });

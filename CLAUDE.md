@@ -6,7 +6,9 @@ Guidance for Claude Code in this repository.
 
 A mobile-first web app with one job: get a group aligned on one takeaway order from
 Pie-Nong-Thai (Nassaukade 50A, Amsterdam). The restaurant only takes orders by phone, so the end
-product of a round is a **phone script** one person reads out, grouped by menu number.
+product of a round is a **summary** one person reads out, grouped by menu number. Always pick-up:
+there is no delivery option. The caller pays by bank transfer; the app shows the restaurant's IBAN
+and a SEPA QR code with the amount filled in.
 
 Flow per person: **01 In?** → **02 Pick food** → **03 Order overview**. Someone closes the order
 (or the cut-off passes), one person claims the call, phones it in and marks it called.
@@ -46,15 +48,18 @@ src/menu/pie-nong-thai.ts   Menu as typed data (109 items, codes are the restaur
                             prices in cents). Transcribed from the menu images on
                             bestelthaiseten.nl. Edit together with the PRINTED fixture in the test.
 src/lib/flow.ts             nextStep(): pure function deciding which screen a user sees
-src/lib/totals.ts           per-person totals, delivery split, phone-script grouping
+src/lib/totals.ts           per-person totals, order summary grouping
+src/lib/payment.ts          IBAN formatting, EPC (SEPA) QR payload
 src/lib/time.ts             Europe/Amsterdam cut-off parsing/validation (ORDER_TZ override for local tests)
-src/lib/data.ts             DB reads: current round, round state
-src/lib/auth.ts             bcrypt + session cookie; requireUser() in every page and Server Action
-src/lib/db/schema.ts        users, sessions, rounds, participants, order_lines
+src/lib/data.ts             DB reads: current round, round state, favourites
+src/lib/auth.ts             bcrypt + session cookie + reset tokens; requireUser() in every page and Server Action
+src/lib/db/schema.ts        users, sessions, rounds, participants, order_lines, favourites, password_resets
 scripts/drop-legacy-tables.mjs  one-off: drops the old SvelteKit tables (dry run unless --yes)
 src/app/actions.ts          all ordering Server Actions
 src/app/(app)/page.tsx      the step router: one screen per nextStep() result
-src/app/(app)/menu          picker; src/app/(app)/overview: by person + phone script
+src/app/(app)/menu          picker (favourites on top); src/app/(app)/overview: by person
+src/app/(app)/account       make a reset link for someone, change own password
+src/app/(auth)/reset/[token] set a new password from a reset link (no email: a friend sends it)
 ```
 
 ## Rules that matter
@@ -67,11 +72,16 @@ src/app/(app)/menu          picker; src/app/(app)/overview: by person + phone sc
 - Every dish is shown as number, then English name + protein, then Thai name + Dutch word (from
   the menu). Keep all three wherever a dish appears.
 - Times are stored as `timestamptz` and always formatted in `Europe/Amsterdam`.
+- Copy is terse. No instructional text ("tap a number to add it"); labels and buttons speak for
+  themselves.
+- Password reset: there is no email. A signed-in user makes a one-time link (24 h, stored as a
+  SHA-256) for someone else; using it sets the password and ends that user's other sessions.
 
 ## Design system
 
 Off-white paper `#f3f0e8`, ink `#111`, one accent chilli red `#e2261c`. Display font Anton
 (uppercase, `display` utility), body Geist. No cards, images or emoji: 2px ink rules, stamps for
-states. Mobile-first at 375px; max width 480px. The primary action is always a full-width button
+states. The only other colours are the small protein dots (`--color-p-*`). Anton has no `−`/`×`
+glyphs, so step buttons use the body font. Mobile-first at 375px; max width 480px. The primary action is always a full-width button
 in the bottom `ActionBar` (safe-area padded). Do not put transforms or filters on ancestors of
 `position: fixed` bars (the entrance animation is opacity-only for this reason). Inputs are ≥16px.
