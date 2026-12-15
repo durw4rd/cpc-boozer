@@ -1,19 +1,37 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useOptimistic, useState, useTransition } from 'react';
+import { useMemo, useOptimistic, useRef, useState, useTransition, type ReactNode } from 'react';
 import { addLine, changeLineQty, setFavourite, setLineNote } from '@/app/actions';
 import { euro } from '@/lib/money';
-import { categories, getItem, items, itemTitle, matchesQuery, type Dish, type MenuItem } from '@/menu/pie-nong-thai';
-import { btn, DishLine, ProteinIcon, Times } from './ui';
+import {
+	categories,
+	getItem,
+	items,
+	itemTitle,
+	matchesQuery,
+	proteinOf,
+	type Dish,
+	type MenuItem,
+	type Protein
+} from '@/menu/pie-nong-thai';
+import { btn, DishLine, ProteinGlyph, ProteinIcon, Times } from './ui';
 
 const SAVE_ERROR = 'That did not save. Check your connection and try again.';
 
-export type MyLine = { id: string; itemCode: string; qty: number; unitCents: number; note: string | null };
+export type MyLine = {
+	id: string;
+	itemCode: string;
+	qty: number;
+	unitCents: number;
+	note: string | null;
+};
 
-type Change = { type: 'add'; code: string } | { type: 'qty'; id: string; delta: 1 | -1 };
+type Change =
+	{ type: 'add'; code: string } | { type: 'qty'; id: string; delta: 1 | -1 } | { type: 'note'; id: string; note: string };
 
 function applyChange(lines: MyLine[], change: Change): MyLine[] {
+	if (change.type === 'note') return lines.map((l) => (l.id === change.id ? { ...l, note: change.note || null } : l));
 	if (change.type === 'qty') {
 		const line = lines.find((l) => l.id === change.id);
 		if (!line) return lines;
@@ -25,7 +43,16 @@ function applyChange(lines: MyLine[], change: Change): MyLine[] {
 	if (existing) return lines.map((l) => (l === existing ? { ...l, qty: Math.min(l.qty + 1, 20) } : l));
 	const item = getItem(change.code);
 	if (!item) return lines;
-	return [...lines, { id: `pending-${change.code}`, itemCode: item.code, qty: item.minQty ?? 1, unitCents: item.cents, note: null }];
+	return [
+		...lines,
+		{
+			id: `pending-${change.code}`,
+			itemCode: item.code,
+			qty: item.minQty ?? 1,
+			unitCents: item.cents,
+			note: null
+		}
+	];
 }
 
 type FavChange = { code: string; on: boolean };
@@ -51,8 +78,11 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 	const [query, setQuery] = useState('');
 	const [error, setError] = useState<string | null>(null);
 	const [sheetOpen, setSheetOpen] = useState(false);
-	// Dishes start folded so the menu scans fast; a search unfolds everything it finds.
-	const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+	// Dishes start folded so the menu scans fast, except ones you already picked from (so your notes
+	// are in view). A search unfolds everything it finds.
+	const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(
+		() => new Set(lines.flatMap((l) => getItem(l.itemCode)?.dishId ?? []))
+	);
 	const toggleDish = (id: string) =>
 		setUnfolded((prev) => {
 			const next = new Set(prev);
@@ -114,15 +144,18 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 	const count = optimistic.reduce((s, l) => s + l.qty, 0);
 	const total = optimistic.reduce((s, l) => s + l.qty * l.unitCents, 0);
 
-	const row = (item: MenuItem, title: string | null, sub?: string, flat = false) => {
+	const saveNote = (id: string, note: string) => run({ type: 'note', id, note }, () => setLineNote(id, note));
+
+	const row = (item: MenuItem, title: string | null, flat?: { lead: ReactNode; desc: string }) => {
 		const reduce = lineToReduce(optimistic, item.code);
 		return (
 			<VariantRow
 				key={item.code}
 				item={item}
 				title={title}
-				sub={sub}
 				flat={flat}
+				lines={optimistic.filter((l) => l.itemCode === item.code)}
+				onNote={saveNote}
 				have={qtyByCode.get(item.code) ?? 0}
 				fav={favSet.has(item.code)}
 				onAdd={() => run({ type: 'add', code: item.code }, () => addLine(roundId, item.code))}
@@ -141,18 +174,19 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 	const dish = (d: Dish & { single: boolean }) => {
 		const variants = d.variants.map((v) => getItem(v.code) as MenuItem);
 		if (d.single) {
+			const protein = proteinOf(variants[0]);
 			return (
 				<article key={d.id} className="border-t-2 border-ink">
-					{row(variants[0], d.englishName, d.thaiName, true)}
+					{row(variants[0], d.englishName, {
+						lead: protein && <ProteinGlyph protein={protein} className="text-xl" />,
+						desc: d.descEn
+					})}
 				</article>
 			);
 		}
 		const open = query !== '' || unfolded.has(d.id);
 		const have = variants.reduce((s, v) => s + (qtyByCode.get(v.code) ?? 0), 0);
-		const prices = variants.map((v) => v.cents);
-		const from = Math.min(...prices);
-		const first = variants[0].code;
-		const last = variants.at(-1)?.code ?? first;
+		const proteins = [...new Set(variants.map(proteinOf).filter((p): p is Protein => p !== null))];
 		return (
 			<article key={d.id} className="border-t-2 border-ink">
 				<button
@@ -160,28 +194,33 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 					aria-expanded={open}
 					aria-controls={`dish-${d.id}`}
 					onClick={() => toggleDish(d.id)}
-					className="flex min-h-15 w-full items-center gap-3 py-2 pl-3 text-left active:opacity-70"
+					className="flex min-h-15 w-full items-center gap-3 py-3 pl-1 text-left active:opacity-70"
 				>
-					<span className="display w-12 shrink-0 tabular-nums leading-none">
-						<span className="block text-2xl">{first}</span>
-						{last !== first && <span className="block text-sm text-mute">–{last}</span>}
+					<span
+						aria-hidden
+						className={`grid w-14 shrink-0 gap-1 ${proteins.length > 4 ? 'grid-cols-3 text-sm' : 'grid-cols-2 text-lg'}`}
+					>
+						{proteins.map((p) => (
+							<ProteinGlyph key={p} protein={p} />
+						))}
 					</span>
 					<span className="min-w-0 flex-1 leading-tight">
 						<span className="block font-semibold">{d.englishName}</span>
-						<span className="block text-sm text-mute">
-							{d.thaiName} · <span className="tabular-nums">{euro(from)}{Math.max(...prices) > from ? '+' : ''}</span>
-						</span>
+						<span className="mt-0.5 line-clamp-2 text-sm text-mute">{d.descEn}</span>
 					</span>
-					{have > 0 && <span className="display shrink-0 text-2xl text-chilli">{have}
+					{have > 0 && (
+						<span className="display shrink-0 text-2xl text-chilli">
+							{have}
 							<Times />
-						</span>}
-					<span aria-hidden className="w-12 shrink-0 text-center text-3xl font-bold leading-none">
+						</span>
+					)}
+					<span aria-hidden className="w-10 shrink-0 text-center text-3xl font-bold leading-none">
 						{open ? '−' : '+'}
 					</span>
 				</button>
 				{open && (
 					<div id={`dish-${d.id}`} className="pb-4">
-						<p className="mb-2 text-sm text-mute">{d.descEn}</p>
+						{d.thaiName !== d.englishName && <p className="mb-2 text-sm font-semibold text-mute">{d.thaiName}</p>}
 						<div className="divide-y divide-rule border-2 border-ink">
 							{variants.map((v) => row(v, v.labelEn && v.labelEn[0].toUpperCase() + v.labelEn.slice(1)))}
 						</div>
@@ -205,12 +244,19 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 				{!query && (
 					<nav className="-mx-5 mt-2 flex gap-2 overflow-x-auto px-5 pb-1" aria-label="Menu sections">
 						{favItems.length > 0 && (
-							<a href="#favourites" className="shrink-0 border-2 border-ink bg-ink px-3 py-2 text-sm font-bold uppercase tracking-wide text-paper">
+							<a
+								href="#favourites"
+								className="shrink-0 border-2 border-ink bg-ink px-3 py-2 text-sm font-bold uppercase tracking-wide text-paper"
+							>
 								<span className="text-chilli">★</span> Favourites
 							</a>
 						)}
 						{categories.map((c) => (
-							<a key={c.id} href={`#cat-${c.id}`} className="shrink-0 border-2 border-ink px-3 py-2 text-sm font-bold uppercase tracking-wide">
+							<a
+								key={c.id}
+								href={`#cat-${c.id}`}
+								className="shrink-0 border-2 border-ink px-3 py-2 text-sm font-bold uppercase tracking-wide"
+							>
 								{c.name}
 							</a>
 						))}
@@ -225,7 +271,9 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 					<h2 className="display text-4xl">
 						<span className="text-chilli">★</span> Favourites
 					</h2>
-					<div className="mt-3 divide-y divide-rule border-2 border-ink">{favItems.map((item) => row(item, itemTitle(item)))}</div>
+					<div className="mt-3 divide-y divide-rule border-2 border-ink">
+						{favItems.map((item) => row(item, itemTitle(item)))}
+					</div>
 				</section>
 			)}
 
@@ -278,27 +326,9 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 													+
 												</button>
 											</div>
-											<input
-												type="text"
-												defaultValue={l.note ?? ''}
-												placeholder="Note"
-												maxLength={120}
-												disabled={pending}
-												aria-label="Note for the kitchen"
-												onBlur={(e) => {
-													const v = e.currentTarget.value.trim();
-													if (v === (l.note ?? '')) return;
-													setError(null);
-													startTransition(async () => {
-														try {
-															await setLineNote(l.id, v);
-														} catch {
-															setError(SAVE_ERROR);
-														}
-													});
-												}}
-												className="h-14 min-w-0 flex-1 border-b-2 border-ink bg-transparent px-1 placeholder:text-mute"
-											/>
+											<div className="min-w-0 flex-1">
+												<NoteField line={l} onSave={saveNote} />
+											</div>
 										</div>
 										<div className="mt-1 text-right text-sm tabular-nums text-mute">{euro(l.qty * l.unitCents)}</div>
 									</div>
@@ -331,7 +361,7 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 										</span>
 									</span>
 									<span className="shrink-0 py-3 text-lg font-bold underline decoration-2 underline-offset-4">
-										{sheetOpen ? 'Hide' : 'Notes'}
+										{sheetOpen ? 'Hide' : 'Show'}
 									</span>
 								</button>
 								<Link href="/" className={`${btn.primary} w-auto! px-6`}>
@@ -346,12 +376,16 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 	);
 }
 
-/** One menu number: tap the row to add one, − to take one off, ☆ to keep it at the top. */
+/**
+ * One menu number: tap the row to add one, − to take one off, ☆ to keep it at the top.
+ * Once picked, a note for the kitchen sits right under it.
+ */
 function VariantRow({
 	item,
 	title,
-	sub,
-	flat = false,
+	flat,
+	lines,
+	onNote,
 	have,
 	fav,
 	onAdd,
@@ -360,10 +394,10 @@ function VariantRow({
 }: {
 	item: MenuItem;
 	title: string | null;
-	/** Second line before the price (a dish's Thai name). */
-	sub?: string;
-	/** A whole dish in the list, not one version in a box: no fill when picked. */
-	flat?: boolean;
+	/** A whole one-version dish in the list (not a version in a box): icon instead of number, no fill when picked. */
+	flat?: { lead: ReactNode; desc: string };
+	lines: MyLine[];
+	onNote: (lineId: string, note: string) => void;
 	have: number;
 	fav: boolean;
 	onAdd: () => void;
@@ -371,61 +405,167 @@ function VariantRow({
 	onFav: (on: boolean) => void;
 }) {
 	const name = itemTitle(item);
+	const filled = have > 0 && !flat;
 	const price = (
-		<>
+		<span className="tabular-nums">
 			{euro(item.cents)}
 			{item.minQty ? ` each, min ${item.minQty}` : ''}
-		</>
+		</span>
 	);
 	return (
-		<div className={`flex items-stretch ${have && !flat ? 'bg-ink text-paper' : ''}`}>
-			<button
-				type="button"
-				onClick={onAdd}
-				aria-label={`Add ${item.code} ${name}, ${euro(item.cents)}`}
-				className="flex min-h-15 min-w-0 flex-1 items-center gap-3 py-2 pl-3 pr-1 text-left active:opacity-70"
-			>
-				<span className="display w-12 shrink-0 text-2xl tabular-nums">{item.code}</span>
-				<span className="min-w-0 flex-1 leading-tight">
-					{title ? (
-						<>
-							<span className="block font-semibold">
-								<ProteinIcon code={item.code} className="mr-1.5" />
-								{title}
-							</span>
-							<span className={`block text-sm ${have && !flat ? 'text-paper/70' : 'text-mute'}`}>
-								{sub && <>{sub} · </>}
-								<span className="tabular-nums">{price}</span>
-							</span>
-						</>
-					) : (
-						<span className="block font-semibold tabular-nums">{price}</span>
-					)}
-				</span>
-				{have > 0 && <span className="display shrink-0 text-2xl text-chilli">{have}
-							<Times />
-						</span>}
-			</button>
-			{reduce && (
+		<div className={filled ? 'bg-ink text-paper' : ''}>
+			<div className="flex items-stretch">
 				<button
 					type="button"
-					onClick={reduce.onClick}
-					disabled={reduce.pending}
-					aria-label={`One less ${item.code} ${name}`}
-					className="w-14 shrink-0 border-l border-current/20 text-3xl font-bold leading-none active:opacity-70 disabled:opacity-40"
+					onClick={onAdd}
+					aria-label={`Add ${item.code} ${name}, ${euro(item.cents)}`}
+					className={`flex min-h-15 min-w-0 flex-1 items-center gap-3 py-2 pr-1 text-left active:opacity-70 ${flat ? 'pl-1' : 'pl-3'}`}
 				>
-					{reduce.label}
+					{flat ? (
+						<span aria-hidden className="w-14 shrink-0">
+							{flat.lead}
+						</span>
+					) : (
+						<span className="display w-12 shrink-0 text-2xl tabular-nums">{item.code}</span>
+					)}
+					<span className="min-w-0 flex-1 leading-tight">
+						{title ? (
+							<>
+								<span className="block font-semibold">
+									{!flat && <ProteinIcon code={item.code} className="mr-1.5" />}
+									{title}
+								</span>
+								{flat && <span className="mt-0.5 line-clamp-2 text-sm text-mute">{flat.desc}</span>}
+								<span className={`block text-sm ${filled ? 'text-paper/70' : flat ? 'font-semibold' : 'text-mute'}`}>
+									{price}
+								</span>
+							</>
+						) : (
+							<span className="block font-semibold">{price}</span>
+						)}
+					</span>
+					{have > 0 && (
+						<span className="display shrink-0 text-2xl text-chilli">
+							{have}
+							<Times />
+						</span>
+					)}
 				</button>
+				{reduce && (
+					<button
+						type="button"
+						onClick={reduce.onClick}
+						disabled={reduce.pending}
+						aria-label={`One less ${item.code} ${name}`}
+						className="w-14 shrink-0 border-l border-current/20 text-3xl font-bold leading-none active:opacity-70 disabled:opacity-40"
+					>
+						{reduce.label}
+					</button>
+				)}
+				<button
+					type="button"
+					onClick={() => onFav(!fav)}
+					aria-pressed={fav}
+					aria-label={`Favourite ${item.code} ${name}`}
+					className={`w-12 shrink-0 text-2xl leading-none ${fav ? 'text-chilli' : filled ? 'text-paper/50' : 'text-rule'}`}
+				>
+					{fav ? '★' : '☆'}
+				</button>
+			</div>
+			{lines.length > 0 && (
+				<div className="pb-2 pl-[4.5rem] pr-3">
+					{lines.map((l) => (
+						<NoteField key={l.id} line={l} qty={lines.length > 1 ? l.qty : undefined} onSave={onNote} />
+					))}
+				</div>
 			)}
+		</div>
+	);
+}
+
+/**
+ * A note for the kitchen on one line of your food. Closed it is a link ("+ Note", or the note
+ * itself); open it is a field with Save. Save, the keyboard's Done/Enter, or tapping away all save
+ * and close the keyboard. Escape cancels.
+ */
+function NoteField({ line, qty, onSave }: { line: MyLine; qty?: number; onSave: (lineId: string, note: string) => void }) {
+	const [editing, setEditing] = useState(false);
+	const [value, setValue] = useState('');
+	const done = useRef(false);
+	const pending = line.id.startsWith('pending-');
+	const label = `Note for ${line.itemCode}`;
+
+	const open = () => {
+		done.current = false;
+		setValue(line.note ?? '');
+		setEditing(true);
+	};
+	const close = (save: boolean) => {
+		if (done.current) return;
+		done.current = true;
+		const v = value.trim();
+		if (save && v !== (line.note ?? '')) onSave(line.id, v);
+		setEditing(false);
+	};
+
+	if (!editing) {
+		return (
 			<button
 				type="button"
-				onClick={() => onFav(!fav)}
-				aria-pressed={fav}
-				aria-label={`Favourite ${item.code} ${name}`}
-				className={`w-12 shrink-0 text-2xl leading-none ${fav ? 'text-chilli' : have && !flat ? 'text-paper/50' : 'text-rule'}`}
+				onClick={open}
+				disabled={pending}
+				aria-label={line.note ? `Edit ${label.toLowerCase()}: ${line.note}` : `Add a ${label.toLowerCase()}`}
+				className="flex min-h-11 max-w-full items-center gap-2 text-left text-base disabled:opacity-40"
 			>
-				{fav ? '★' : '☆'}
+				{qty !== undefined && (
+					<span className="shrink-0 font-semibold">
+						{qty}
+						<Times />
+					</span>
+				)}
+				{line.note ? (
+					<>
+						<span className="min-w-0 font-semibold text-chilli">“{line.note}”</span>
+						<span className="shrink-0 underline decoration-2 underline-offset-4">Edit</span>
+					</>
+				) : (
+					<span className="font-semibold underline decoration-2 underline-offset-4">+ Note</span>
+				)}
 			</button>
-		</div>
+		);
+	}
+
+	return (
+		<form
+			onSubmit={(e) => {
+				e.preventDefault();
+				close(true);
+			}}
+			className="flex gap-2 py-1"
+		>
+			<input
+				autoFocus
+				type="text"
+				value={value}
+				onChange={(e) => setValue(e.target.value)}
+				onBlur={() => close(true)}
+				onKeyDown={(e) => {
+					if (e.key === 'Escape') close(false);
+				}}
+				maxLength={120}
+				enterKeyHint="done"
+				placeholder="Note"
+				aria-label={label}
+				className="h-12 min-w-0 flex-1 border-2 border-ink bg-paper px-3 text-ink placeholder:text-mute"
+			/>
+			<button
+				type="submit"
+				// Keep focus in the field until the click lands, so blur doesn't beat it.
+				onPointerDown={(e) => e.preventDefault()}
+				className="h-12 shrink-0 bg-chilli px-4 font-bold text-paper active:bg-chilli-dark"
+			>
+				Save
+			</button>
+		</form>
 	);
 }
