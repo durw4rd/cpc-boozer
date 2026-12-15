@@ -1,6 +1,4 @@
 import 'server-only';
-import bcrypt from 'bcryptjs';
-import { createHash } from 'node:crypto';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -8,32 +6,17 @@ import { cache } from 'react';
 import { db } from './db';
 import { sessions, users } from './db/schema';
 
-const SALT_ROUNDS = 12;
-const SESSION_DAYS = 30;
+/** About as long as browsers keep a cookie: you pick your name once per device. */
+const SESSION_DAYS = 400;
 export const SESSION_COOKIE = 'session';
 
 export type SessionUser = { id: string; name: string };
 
-/** 32 random bytes as hex: session ids and reset tokens. */
-export function newToken(): string {
+/** 32 random bytes as hex. */
+function newToken(): string {
 	const bytes = new Uint8Array(32);
 	crypto.getRandomValues(bytes);
 	return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/** Reset tokens are stored hashed, so a database leak doesn't hand out working links. */
-export function hashToken(token: string): string {
-	return createHash('sha256').update(token).digest('hex');
-}
-
-export const MIN_PASSWORD = 6;
-
-export function hashPassword(password: string): Promise<string> {
-	return bcrypt.hash(password, SALT_ROUNDS);
-}
-
-export function verifyPassword(password: string, hash: string): Promise<boolean> {
-	return bcrypt.compare(password, hash);
 }
 
 /** Creates a session row and sets the cookie. Server Actions / Route Handlers only. */
@@ -58,7 +41,7 @@ export async function endSession(): Promise<void> {
 	jar.delete(SESSION_COOKIE);
 }
 
-/** The signed-in user, or null. Deduplicated per request. */
+/** The person this device belongs to, or null. Deduplicated per request. */
 export const getUser = cache(async (): Promise<SessionUser | null> => {
 	const token = (await cookies()).get(SESSION_COOKIE)?.value;
 	if (!token) return null;
@@ -73,7 +56,7 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
 	return row ?? null;
 });
 
-/** The signed-in user; redirects to /login otherwise. Call this in every page and Server Action. */
+/** The person this device belongs to; redirects to /login (pick your name) otherwise. Call this in every page and Server Action. */
 export async function requireUser(): Promise<SessionUser> {
 	const user = await getUser();
 	if (!user) redirect('/login');

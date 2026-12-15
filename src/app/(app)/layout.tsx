@@ -8,11 +8,9 @@ async function Who() {
 	if (!user) return null;
 	return (
 		<form action={logout} className="flex items-center gap-2 text-sm">
-			<Link href="/account" className="flex min-h-10 items-center px-1 font-semibold underline decoration-rule decoration-2 underline-offset-4">
-				{user.name}
-			</Link>
+			<span className="font-semibold">{user.name}</span>
 			<button type="submit" className="min-h-10 px-1 text-mute underline underline-offset-4">
-				Sign out
+				Not you?
 			</button>
 		</form>
 	);

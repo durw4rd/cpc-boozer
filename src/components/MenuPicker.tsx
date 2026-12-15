@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { useMemo, useOptimistic, useState, useTransition } from 'react';
 import { addLine, changeLineQty, setFavourite, setLineNote } from '@/app/actions';
 import { euro } from '@/lib/money';
-import { categories, getItem, items, itemTitle, matchesQuery, type MenuItem } from '@/menu/pie-nong-thai';
-import { btn, DishLine, ProteinDot } from './ui';
+import { categories, getItem, items, itemTitle, matchesQuery, type Dish, type MenuItem } from '@/menu/pie-nong-thai';
+import { btn, DishLine, ProteinIcon, Times } from './ui';
 
 const SAVE_ERROR = 'That did not save. Check your connection and try again.';
 
@@ -51,6 +51,14 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 	const [query, setQuery] = useState('');
 	const [error, setError] = useState<string | null>(null);
 	const [sheetOpen, setSheetOpen] = useState(false);
+	// Dishes start folded so the menu scans fast; a search unfolds everything it finds.
+	const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+	const toggleDish = (id: string) =>
+		setUnfolded((prev) => {
+			const next = new Set(prev);
+			if (!next.delete(id)) next.add(id);
+			return next;
+		});
 
 	const run = (c: Change, action: () => Promise<void>) => {
 		setError(null);
@@ -94,6 +102,7 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 					dishes: c.dishes
 						.map((d) => ({
 							...d,
+							single: d.variants.length === 1,
 							variants: d.variants.filter((v) => matchesQuery(getItem(v.code) as MenuItem, query))
 						}))
 						.filter((d) => d.variants.length > 0)
@@ -105,13 +114,15 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 	const count = optimistic.reduce((s, l) => s + l.qty, 0);
 	const total = optimistic.reduce((s, l) => s + l.qty * l.unitCents, 0);
 
-	const row = (item: MenuItem, withDishName: boolean) => {
+	const row = (item: MenuItem, title: string | null, sub?: string, flat = false) => {
 		const reduce = lineToReduce(optimistic, item.code);
 		return (
 			<VariantRow
 				key={item.code}
 				item={item}
-				title={withDishName ? itemTitle(item) : item.labelEn && item.labelEn[0].toUpperCase() + item.labelEn.slice(1)}
+				title={title}
+				sub={sub}
+				flat={flat}
 				have={qtyByCode.get(item.code) ?? 0}
 				fav={favSet.has(item.code)}
 				onAdd={() => run({ type: 'add', code: item.code }, () => addLine(roundId, item.code))}
@@ -124,6 +135,59 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 				}
 				onFav={(on) => toggleFav(item.code, on)}
 			/>
+		);
+	};
+
+	const dish = (d: Dish & { single: boolean }) => {
+		const variants = d.variants.map((v) => getItem(v.code) as MenuItem);
+		if (d.single) {
+			return (
+				<article key={d.id} className="border-t-2 border-ink">
+					{row(variants[0], d.englishName, d.thaiName, true)}
+				</article>
+			);
+		}
+		const open = query !== '' || unfolded.has(d.id);
+		const have = variants.reduce((s, v) => s + (qtyByCode.get(v.code) ?? 0), 0);
+		const prices = variants.map((v) => v.cents);
+		const from = Math.min(...prices);
+		const first = variants[0].code;
+		const last = variants.at(-1)?.code ?? first;
+		return (
+			<article key={d.id} className="border-t-2 border-ink">
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-controls={`dish-${d.id}`}
+					onClick={() => toggleDish(d.id)}
+					className="flex min-h-15 w-full items-center gap-3 py-2 pl-3 text-left active:opacity-70"
+				>
+					<span className="display w-12 shrink-0 tabular-nums leading-none">
+						<span className="block text-2xl">{first}</span>
+						{last !== first && <span className="block text-sm text-mute">–{last}</span>}
+					</span>
+					<span className="min-w-0 flex-1 leading-tight">
+						<span className="block font-semibold">{d.englishName}</span>
+						<span className="block text-sm text-mute">
+							{d.thaiName} · <span className="tabular-nums">{euro(from)}{Math.max(...prices) > from ? '+' : ''}</span>
+						</span>
+					</span>
+					{have > 0 && <span className="display shrink-0 text-2xl text-chilli">{have}
+							<Times />
+						</span>}
+					<span aria-hidden className="w-12 shrink-0 text-center text-3xl font-bold leading-none">
+						{open ? '−' : '+'}
+					</span>
+				</button>
+				{open && (
+					<div id={`dish-${d.id}`} className="pb-4">
+						<p className="mb-2 text-sm text-mute">{d.descEn}</p>
+						<div className="divide-y divide-rule border-2 border-ink">
+							{variants.map((v) => row(v, v.labelEn && v.labelEn[0].toUpperCase() + v.labelEn.slice(1)))}
+						</div>
+					</div>
+				)}
+			</article>
 		);
 	};
 
@@ -161,7 +225,7 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 					<h2 className="display text-4xl">
 						<span className="text-chilli">★</span> Favourites
 					</h2>
-					<div className="mt-3 divide-y divide-rule border-2 border-ink">{favItems.map((item) => row(item, true))}</div>
+					<div className="mt-3 divide-y divide-rule border-2 border-ink">{favItems.map((item) => row(item, itemTitle(item)))}</div>
 				</section>
 			)}
 
@@ -171,19 +235,7 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 				<section key={c.id} id={`cat-${c.id}`} className="scroll-mt-36 pt-6">
 					<h2 className="display text-4xl">{c.name}</h2>
 					{c.note && <p className="text-sm font-semibold uppercase tracking-wide text-mute">{c.note}</p>}
-					<div className="mt-2">
-						{c.dishes.map((d) => (
-							<article key={d.id} className="border-t-2 border-ink py-4">
-								<h3 className="text-xl font-bold leading-tight">{d.englishName}</h3>
-								<p className="text-sm text-mute">
-									<span className="font-semibold text-ink">{d.thaiName}</span> · {d.descEn}
-								</p>
-								<div className="mt-3 divide-y divide-rule border-2 border-ink">
-									{d.variants.map((v) => row(getItem(v.code) as MenuItem, false))}
-								</div>
-							</article>
-						))}
-					</div>
+					<div className="mt-2 border-b-2 border-ink">{c.dishes.map(dish)}</div>
 				</section>
 			))}
 
@@ -298,6 +350,8 @@ export function MenuPicker({ roundId, lines, favourites }: { roundId: string; li
 function VariantRow({
 	item,
 	title,
+	sub,
+	flat = false,
 	have,
 	fav,
 	onAdd,
@@ -306,6 +360,10 @@ function VariantRow({
 }: {
 	item: MenuItem;
 	title: string | null;
+	/** Second line before the price (a dish's Thai name). */
+	sub?: string;
+	/** A whole dish in the list, not one version in a box: no fill when picked. */
+	flat?: boolean;
 	have: number;
 	fav: boolean;
 	onAdd: () => void;
@@ -320,7 +378,7 @@ function VariantRow({
 		</>
 	);
 	return (
-		<div className={`flex items-stretch ${have ? 'bg-ink text-paper' : ''}`}>
+		<div className={`flex items-stretch ${have && !flat ? 'bg-ink text-paper' : ''}`}>
 			<button
 				type="button"
 				onClick={onAdd}
@@ -332,16 +390,21 @@ function VariantRow({
 					{title ? (
 						<>
 							<span className="block font-semibold">
-								<ProteinDot code={item.code} className="mr-1.5" />
+								<ProteinIcon code={item.code} className="mr-1.5" />
 								{title}
 							</span>
-							<span className={`block text-sm tabular-nums ${have ? 'text-paper/70' : 'text-mute'}`}>{price}</span>
+							<span className={`block text-sm ${have && !flat ? 'text-paper/70' : 'text-mute'}`}>
+								{sub && <>{sub} · </>}
+								<span className="tabular-nums">{price}</span>
+							</span>
 						</>
 					) : (
 						<span className="block font-semibold tabular-nums">{price}</span>
 					)}
 				</span>
-				{have > 0 && <span className="display shrink-0 text-2xl text-chilli">{have}×</span>}
+				{have > 0 && <span className="display shrink-0 text-2xl text-chilli">{have}
+							<Times />
+						</span>}
 			</button>
 			{reduce && (
 				<button
@@ -359,7 +422,7 @@ function VariantRow({
 				onClick={() => onFav(!fav)}
 				aria-pressed={fav}
 				aria-label={`Favourite ${item.code} ${name}`}
-				className={`w-12 shrink-0 text-2xl leading-none ${fav ? 'text-chilli' : have ? 'text-paper/50' : 'text-rule'}`}
+				className={`w-12 shrink-0 text-2xl leading-none ${fav ? 'text-chilli' : have && !flat ? 'text-paper/50' : 'text-rule'}`}
 			>
 				{fav ? '★' : '☆'}
 			</button>
