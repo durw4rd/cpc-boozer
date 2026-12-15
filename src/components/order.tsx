@@ -1,7 +1,6 @@
-import QRCode from 'qrcode';
 import { euro } from '@/lib/money';
 import type { RoundState } from '@/lib/data';
-import { epcPayload, formatIban } from '@/lib/payment';
+import { formatIban, pasteAmount } from '@/lib/payment';
 import { foodTotal, orderSummary, summaryText, totalsByPerson } from '@/lib/totals';
 import { restaurant } from '@/menu/pie-nong-thai';
 import { CopyButton } from './client';
@@ -80,47 +79,28 @@ export function People({ state, meId }: { state: RoundState; meId: string }) {
 /** Bank transfer details for the restaurant, with a SEPA QR code that has the amount filled in. */
 export function PayRestaurant({ totalCents }: { totalCents: number }) {
 	const { name, iban } = restaurant.bank;
-	const copy = 'h-12 shrink-0 border-2 border-ink px-4 font-bold active:bg-ink active:text-paper';
+	const rows = [
+		{ label: 'IBAN', shown: formatIban(iban), copy: iban },
+		{ label: 'Name', shown: name, copy: name },
+		{ label: 'Amount', shown: euro(totalCents), copy: pasteAmount(totalCents) }
+	];
 	return (
-		<Section label={`Pay ${restaurant.name}`} right={<span className="display text-3xl tabular-nums">{euro(totalCents)}</span>}>
+		<Section label={`Pay ${restaurant.name}`}>
 			<dl>
-				<div className="flex items-center gap-3 border-b border-rule py-2">
-					<div className="min-w-0 flex-1">
-						<dt className="text-sm text-mute">IBAN</dt>
-						<dd className="text-lg font-semibold tabular-nums">{formatIban(iban)}</dd>
+				{rows.map((r) => (
+					<div key={r.label} className="flex items-center gap-3 border-b border-rule py-2 last:border-b-0">
+						<div className="min-w-0 flex-1">
+							<dt className="text-sm text-mute">{r.label}</dt>
+							<dd className="text-lg font-semibold tabular-nums">{r.shown}</dd>
+						</div>
+						<CopyButton
+							text={r.copy}
+							label="Copy"
+							className="h-12 shrink-0 border-2 border-ink px-4 font-bold active:bg-ink active:text-paper"
+						/>
 					</div>
-					<CopyButton text={iban} label="Copy" className={copy} />
-				</div>
-				<div className="flex items-center gap-3 py-2">
-					<div className="min-w-0 flex-1">
-						<dt className="text-sm text-mute">Name</dt>
-						<dd className="text-lg font-semibold">{name}</dd>
-					</div>
-					<CopyButton text={name} label="Copy" className={copy} />
-				</div>
+				))}
 			</dl>
-			<details className="mt-2">
-				<summary className="min-h-12 cursor-pointer py-3 font-semibold">QR code</summary>
-				<QrCode text={epcPayload(totalCents)} label={`Bank transfer of ${euro(totalCents)} to ${name}`} />
-			</details>
 		</Section>
-	);
-}
-
-function QrCode({ text, label }: { text: string; label: string }) {
-	const { size, data } = QRCode.create(text, { errorCorrectionLevel: 'M' }).modules;
-	let d = '';
-	for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (data[y * size + x]) d += `M${x} ${y}h1v1h-1z`;
-	const quiet = 4;
-	return (
-		<svg
-			role="img"
-			aria-label={label}
-			viewBox={`${-quiet} ${-quiet} ${size + 2 * quiet} ${size + 2 * quiet}`}
-			shapeRendering="crispEdges"
-			className="mx-auto block w-full max-w-64 bg-white"
-		>
-			<path d={d} fill="#000" />
-		</svg>
 	);
 }

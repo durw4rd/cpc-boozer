@@ -17,8 +17,8 @@ export const restaurant = {
 	/** Minutes after midnight, Europe/Amsterdam. */
 	opensAt: 17 * 60,
 	closesAt: 21 * 60 + 30,
-	/** Bank details as printed under the QR codes on the menu (the SEPA QR's BIC and name). */
-	bank: { name: 'PieNong Thai', iban: 'NL45ABNA0132982773', bic: 'ABNANL2A' }
+	/** Bank details from the QR codes printed on the menu. */
+	bank: { name: 'PieNong Thai', iban: 'NL45ABNA0132982773' }
 } as const;
 
 export type Variant = {

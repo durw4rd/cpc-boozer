@@ -12,12 +12,11 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 
-// ── Accounts (unchanged from the SvelteKit app, so existing logins keep working) ──
+// ── People: a unique name, no password. A session cookie remembers who's on this device. ──
 
 export const users = pgTable('users', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	name: text('name').notNull().unique(),
-	passwordHash: text('password_hash').notNull(),
 	createdAt: timestamp('created_at').defaultNow().notNull()
 });
 
@@ -110,21 +109,6 @@ export const favourites = pgTable(
 	},
 	(t) => [primaryKey({ columns: [t.userId, t.itemCode] })]
 );
-
-/**
- * One-time links to set a new password. There is no email, so a signed-in friend makes the link
- * and sends it. Only a SHA-256 of the token is stored.
- */
-export const passwordResets = pgTable('password_resets', {
-	tokenHash: text('token_hash').primaryKey(),
-	userId: uuid('user_id')
-		.notNull()
-		.references(() => users.id, { onDelete: 'cascade' }),
-	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
-	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-	usedAt: timestamp('used_at', { withTimezone: true }),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
-});
 
 export type User = typeof users.$inferSelect;
 export type Round = typeof rounds.$inferSelect;
