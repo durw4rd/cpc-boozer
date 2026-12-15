@@ -60,7 +60,7 @@ src/lib/db/schema.ts        users, sessions, rounds, participants, order_lines, 
 scripts/drop-legacy-tables.mjs  one-off: drops the old SvelteKit tables (dry run unless --yes)
 src/app/actions.ts          all ordering Server Actions
 src/app/(app)/page.tsx      the step router: one screen per nextStep() result
-src/app/(app)/menu          picker: favourites on top, dishes folded until tapped; src/app/(app)/overview: by person
+src/app/(app)/menu          picker: favourites on top, dishes folded until tapped, notes under picked rows; src/app/(app)/overview: by person
 src/app/(auth)/login        pick your name or type a new one (case-insensitive match)
 ```
 
@@ -72,7 +72,8 @@ src/app/(auth)/login        pick your name or type a new one (case-insensitive m
 - **One active round** is enforced by the partial unique index `rounds_one_active`.
 - An `open` round past its cut-off is treated as `locked` (`effectiveStatus`). There is no cron.
 - Every dish is shown as number, then English name + protein, then Thai name + Dutch word (from
-  the menu). Keep all three wherever a dish appears.
+  the menu). Keep all three wherever a dish appears, except the menu picker's folded rows: those show
+  protein icons and the description (numbers only matter on the phone).
 - Times are stored as `timestamptz` and always formatted in `Europe/Amsterdam`.
 - Copy is terse. No instructional text ("tap a number to add it"); labels and buttons speak for
   themselves.
